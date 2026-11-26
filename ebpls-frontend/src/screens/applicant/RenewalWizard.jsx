@@ -75,6 +75,7 @@ export default function RenewalWizard() {
             initialActs[b.branch_id] = (b.activities || []).map(a => ({
               activity_id: a.activity_id,
               name: a.name,
+              psic_code: a.psic_code || null,
               selected: true,
               gross_sales_prev_year: a.gross_sales_prev_year ? String(a.gross_sales_prev_year) : '',
               capitalization: a.capitalization || 0,
@@ -281,6 +282,7 @@ export default function RenewalWizard() {
             .map(a => ({
               activity_id: a.activity_id,
               name: a.name,
+              psic_code: a.psic_code || null,
               gross_sales_prev_year: Number(a.gross_sales_prev_year) || 0,
               capitalization: Number(a.capitalization) || 0,
               units: 1,
@@ -294,6 +296,11 @@ export default function RenewalWizard() {
             address_line1: b.address_line1,
             barangay: b.barangay,
             tenancy_type: b.tenancy_type,
+            monthly_rental: b.monthly_rental ?? null,
+            lessor_name: b.lessor_name || null,
+            lessor_address: b.lessor_address || null,
+            lessor_contact: b.lessor_contact || null,
+            lessor_email: b.lessor_email || null,
             stall_unit_numbers: b.stall_unit_numbers || [],
             is_main: b.is_main,
             activities: acts,
@@ -302,6 +309,11 @@ export default function RenewalWizard() {
 
       const payload = {
         business_id: business.business_id,
+        applicant_gender: business.applicant_gender || null,
+        male_employees: Number(business.male_employees || 0),
+        female_employees: Number(business.female_employees || 0),
+        lgu_male_employees: Number(business.lgu_male_employees || 0),
+        lgu_female_employees: Number(business.lgu_female_employees || 0),
         selected_branch_ids: Array.from(selectedBranchIds),
         unselected_branch_ids: unselectedBranchIds,
         branches: renewedBranches,
@@ -478,7 +490,7 @@ export default function RenewalWizard() {
                                 onChange={() => toggleActivity(branch.branch_id, act.activity_id)}
                                 className="h-3.5 w-3.5 rounded border-zinc-300 text-zinc-900 focus:ring-zinc-900"
                               />
-                              <span className="truncate">{act.name}</span>
+                              <span className="truncate">{act.psic_code ? `[${act.psic_code}] ` : ''}{act.name}</span>
                             </label>
                           ))}
                         </div>

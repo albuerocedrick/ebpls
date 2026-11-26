@@ -524,6 +524,11 @@ const StatusTracker = () => {
               <p className="mt-1 font-mono text-2xl font-bold text-white tabular-nums">
                 ₱{totalAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}
               </p>
+              {Number(activeAssessment?.penalty_amount ?? assessmentBreakdown?.penalty_amount ?? 0) > 0 && (
+                <p className="mt-1 font-mono text-[10px] text-amber-300">
+                  Includes ₱{Number(activeAssessment?.penalty_amount ?? assessmentBreakdown?.penalty_amount ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} penalty
+                </p>
+              )}
             </div>
           </div>
 
@@ -557,7 +562,12 @@ const StatusTracker = () => {
                   <div className="space-y-2.5">
                     {assessmentBreakdown.line_items.map((item, idx) => (
                       <div key={idx} className="flex items-start justify-between gap-4 border-b border-zinc-700/80 pb-2.5 last:border-0 last:pb-0">
-                        <p className="flex-1 text-xs text-zinc-200">{item.name}</p>
+                        <div className="flex-1">
+                          <p className="text-xs text-zinc-200">{item.name}</p>
+                          {item.name === 'Penalty' && item.computation && (
+                            <p className="mt-0.5 text-[11px] text-zinc-400">{item.computation}</p>
+                          )}
+                        </div>
                         <p className="font-mono text-xs whitespace-nowrap text-zinc-300 tabular-nums">
                           ₱ {Number(item.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                         </p>

@@ -24,6 +24,8 @@ export default function AssessmentGrid() {
   const [authority, setAuthority] = useState('');
   const [remarks, setRemarks] = useState('');
   const [verified, setVerified] = useState(false);
+  const [penaltyInput, setPenaltyInput] = useState('0');
+  const [penaltyReason, setPenaltyReason] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -32,7 +34,14 @@ export default function AssessmentGrid() {
       setError(null);
       try {
         const res = await apiClient.get(`/api/treasury/assess/${appNo}`);
-        if (!cancelled) { setAssessment(res.data); setCertificate(null); setVerified(false); setRemarks(''); }
+        if (!cancelled) {
+          setAssessment(res.data);
+          setPenaltyInput(String(Number(res.data?.penalty_amount || 0)));
+          setPenaltyReason(res.data?.penalty_reason || '');
+          setCertificate(null);
+          setVerified(false);
+          setRemarks('');
+        }
       } catch (err) { if (!cancelled) setError(err.message || 'Unable to load assessment.'); }
       finally { if (!cancelled) setLoading(false); }
     }
@@ -85,10 +94,35 @@ export default function AssessmentGrid() {
     catch (err) { toast.error(err.message); }
   }
 
+  async function savePenalty(amountOverride = null) {
+    const amount = amountOverride !== null ? Number(amountOverride) : Number(penaltyInput);
+    if (!Number.isFinite(amount) || amount < 0) {
+      toast.error('Enter a valid non-negative penalty amount.');
+      return;
+    }
+    const reason = amount > 0 ? penaltyReason.trim() : '';
+    if (amount > 0 && reason.length < 3) {
+      toast.error('Enter a reason for applying the penalty (at least 3 characters).');
+      return;
+    }
+    setProcessing(true);
+    try {
+      await apiClient.put(`/api/treasury/assess/${appNo}/penalty`, { penalty_amount: amount, reason });
+      toast.success(amount > 0 ? 'Penalty updated on assessment.' : 'Penalty cleared (PHP 0.00).');
+      setReload(value => value + 1);
+    } catch (err) {
+      toast.error(err.message || 'Unable to update penalty.');
+    } finally {
+      setProcessing(false);
+    }
+  }
+
   if (loading) return <div className="flex h-64 items-center justify-center gap-3 text-sm text-zinc-500"><Loader2 className="animate-spin" size={22} />Loading Tax Order of Payment…</div>;
   const status = assessment?.applications?.status;
   const context = assessment?.calculation_context;
   const canExempt = status === STATUSES.ASSESSED && context?.version === 3;
+  const canEditPenalty = status === STATUSES.ASSESSED || status === STATUSES.FOR_PAYMENT;
+  const penaltyAmount = Number(assessment?.penalty_amount || 0);
   const items = assessment?.assessment_line_items || [];
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -121,15 +155,71 @@ export default function AssessmentGrid() {
         <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white">
           <table className="w-full min-w-[520px] text-left text-sm">
             <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase text-zinc-500"><tr><th className="p-4">Fee</th><th className="p-4">Computation</th><th className="p-4 text-right">Amount</th></tr></thead>
-            <tbody className="divide-y divide-zinc-100">{items.map(item => <tr key={item.id}>
-              <td className="p-4 font-medium text-zinc-900">{item.fee_types?.name}{assessment.bmbe_exempt && item.is_business_tax && <span className="mt-1 block text-xs text-emerald-700">Approved BMBE exemption · base {currency(item.base_amount)}</span>}</td>
-              <td className="max-w-sm p-4 text-xs leading-relaxed text-zinc-500">{item.computation || 'Existing assessment snapshot'}</td>
-              <td className="p-4 text-right font-mono font-medium text-zinc-900">{currency(item.amount)}</td>
-            </tr>)}</tbody>
+            <tbody className="divide-y divide-zinc-100">
+              {items.map(item => <tr key={item.id}>
+                <td className="p-4 font-medium text-zinc-900">{item.fee_types?.name}{assessment.bmbe_exempt && item.is_business_tax && <span className="mt-1 block text-xs text-emerald-700">Approved BMBE exemption · base {currency(item.base_amount)}</span>}</td>
+                <td className="max-w-sm p-4 text-xs leading-relaxed text-zinc-500">{item.computation || 'Existing assessment snapshot'}</td>
+                <td className="p-4 text-right font-mono font-medium text-zinc-900">{currency(item.amount)}</td>
+              </tr>)}
+              <tr className="bg-zinc-50/50">
+                <td className="p-4 font-medium text-zinc-900">Penalty</td>
+                <td className="max-w-sm p-4 text-xs leading-relaxed text-zinc-500">
+                  {penaltyAmount > 0 && assessment.penalty_reason ? assessment.penalty_reason : 'No penalty / surcharge assessed'}
+                </td>
+                <td className="p-4 text-right font-mono font-medium text-zinc-900">{currency(penaltyAmount)}</td>
+              </tr>
+            </tbody>
             <tfoot className="border-t border-zinc-200 bg-zinc-50"><tr><th className="p-4" colSpan={2}>Total</th><td className="p-4 text-right font-mono font-semibold">{currency(assessment.total_amount)}</td></tr></tfoot>
           </table>
           <p className="border-t border-zinc-200 p-4 text-xs text-zinc-500">Fee amounts are read-only. Regulatory fees follow the configured schedule and the assessment's zoning snapshot.</p>
         </div>
+        {canEditPenalty && (
+          <section className="space-y-4 rounded-lg border border-zinc-200 bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-medium text-zinc-900">Penalty / Surcharge</h2>
+              <span className="font-mono text-xs text-zinc-500">Current: {currency(penaltyAmount)}</span>
+            </div>
+            <p className="text-sm leading-relaxed text-zinc-600">
+              Set or clear a surcharge / penalty before payment is recorded. All Official Receipts (E-Resibo) and TOP printouts display this Penalty line (₱0.00 when zero).
+            </p>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <label className="block text-sm text-zinc-700">
+                Penalty amount (PHP)
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  disabled={processing}
+                  value={penaltyInput}
+                  onChange={e => setPenaltyInput(e.target.value)}
+                  className={`mt-2 font-mono ${inputClass}`}
+                />
+              </label>
+              <label className="block text-sm text-zinc-700 sm:col-span-2">
+                Penalty reason {Number(penaltyInput) > 0 && <span className="text-zinc-900">*</span>}
+                <input
+                  type="text"
+                  maxLength={500}
+                  disabled={processing}
+                  placeholder="e.g., 25% late renewal surcharge (Sec. 3A.03)"
+                  value={penaltyReason}
+                  onChange={e => setPenaltyReason(e.target.value)}
+                  className={`mt-2 ${inputClass}`}
+                />
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => savePenalty(null)} disabled={processing} isLoading={processing}>
+                Save penalty
+              </Button>
+              {penaltyAmount > 0 && (
+                <Button variant="outline" onClick={() => savePenalty(0)} disabled={processing}>
+                  Clear penalty (₱0.00)
+                </Button>
+              )}
+            </div>
+          </section>
+        )}
         {context?.version === 3 && <section className="space-y-4 rounded-lg border border-zinc-200 bg-white p-5">
           <h2 className="flex items-center gap-2 text-base font-medium text-zinc-900"><ShieldCheck size={18} />BMBE Business Tax exemption</h2>
           <p className="text-sm leading-relaxed text-zinc-600">Apply only after verifying the DTI BMBE certificate and the LGU authority for local Business Tax relief. Other fees remain payable. Changes are audited and must be made before finalizing the bill.</p>

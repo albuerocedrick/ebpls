@@ -16,6 +16,13 @@ export default function Step2_Location() {
     update('step2', 'branches', branches.map(branch => branch.branch_key === key ? { ...branch, ...patch } : branch));
   }
 
+  function handleTenancyChange(branch_key, nextTenancy) {
+    const patch = nextTenancy === 'Rented'
+      ? { tenancy_type: nextTenancy }
+      : { tenancy_type: nextTenancy, monthly_rental: '', lessor_name: '', lessor_address: '', lessor_contact: '', lessor_email: '' };
+    changeBranch(branch_key, patch);
+  }
+
   function removeBranch(key) {
     update('step2', 'branches', branches.filter(branch => branch.branch_key !== key));
     update('step4', 'documents', form.step4.documents.filter(document => document.branch_key !== key));
@@ -24,7 +31,8 @@ export default function Step2_Location() {
   function addBranch() {
     update('step2', 'branches', [...branches, {
       branch_key: crypto.randomUUID(), branch_name: '', address_line1: '', barangay: '',
-      tenancy_type: 'Owned Commercial', lineOfBusinesses: [], stall_unit_numbers: [],
+      tenancy_type: 'Owned Commercial', monthly_rental: '', lessor_name: '', lessor_address: '', lessor_contact: '', lessor_email: '',
+      lineOfBusinesses: [], stall_unit_numbers: [],
     }]);
   }
 
@@ -51,11 +59,69 @@ export default function Step2_Location() {
             </select>
           </label>
           <label className="text-sm">Property tenancy
-            <select className={control} value={branch.tenancy_type} onChange={e => changeBranch(branch_key, { tenancy_type: e.target.value })}>
+            <select className={control} value={branch.tenancy_type} onChange={e => handleTenancyChange(branch_key, e.target.value)}>
               {TENANCY_TYPES.map(tenancy => <option key={tenancy}>{tenancy}</option>)}
             </select>
           </label>
         </div>
+        {branch.tenancy_type === 'Rented' && (
+          <div className="space-y-3 rounded-md border border-zinc-200 bg-zinc-50 p-3.5">
+            <p className="font-mono text-[10px] tracking-[0.12em] text-zinc-600 uppercase">Rental &amp; lessor details</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-sm">Monthly rental (₱) <span className="text-zinc-900">*</span>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  placeholder="e.g., 5000.00"
+                  className={control}
+                  value={branch.monthly_rental ?? ''}
+                  onChange={e => changeBranch(branch_key, { monthly_rental: e.target.value })}
+                />
+              </label>
+              <label className="text-sm">Lessor full name (optional)
+                <input
+                  type="text"
+                  maxLength={200}
+                  placeholder="Property owner / landlord"
+                  className={control}
+                  value={branch.lessor_name || ''}
+                  onChange={e => changeBranch(branch_key, { lessor_name: e.target.value })}
+                />
+              </label>
+              <label className="text-sm sm:col-span-2">Lessor address (optional)
+                <input
+                  type="text"
+                  maxLength={255}
+                  placeholder="Complete address of lessor"
+                  className={control}
+                  value={branch.lessor_address || ''}
+                  onChange={e => changeBranch(branch_key, { lessor_address: e.target.value })}
+                />
+              </label>
+              <label className="text-sm">Lessor tel / mobile no. (optional)
+                <input
+                  type="text"
+                  maxLength={50}
+                  placeholder="e.g., 09171234567"
+                  className={control}
+                  value={branch.lessor_contact || ''}
+                  onChange={e => changeBranch(branch_key, { lessor_contact: e.target.value })}
+                />
+              </label>
+              <label className="text-sm">Lessor email address (optional)
+                <input
+                  type="email"
+                  maxLength={150}
+                  placeholder="lessor@example.com"
+                  className={control}
+                  value={branch.lessor_email || ''}
+                  onChange={e => changeBranch(branch_key, { lessor_email: e.target.value })}
+                />
+              </label>
+            </div>
+          </div>
+        )}
         {location && <p className="text-sm text-zinc-600">{location.zone?.name || 'No zone assigned'} · Barangay reference coordinates {location.latitude}, {location.longitude}</p>}
         {index > 0 && <button type="button" className="inline-flex items-center gap-2 text-sm text-red-700" onClick={() => removeBranch(branch_key)}>
           <Trash2 size={15} /> Remove branch

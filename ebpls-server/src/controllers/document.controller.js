@@ -154,7 +154,7 @@ const getEResiboPDF = async (req, res, next) => {
     const { data: assessment } = await supabaseAdmin
       .from('assessments')
       .select(`
-        id, total_amount, created_at,
+        id, total_amount, penalty_amount, penalty_reason, created_at,
         assessment_line_items ( fee_type_id, amount, fee_types ( name ) )
       `)
       .eq('application_no', app_no)
@@ -190,6 +190,8 @@ const getEResiboPDF = async (req, res, next) => {
       applicationNo: app_no,
       paidAt: transaction?.paid_at,
       lineItems,
+      penaltyAmount: Number(assessment?.penalty_amount || 0),
+      penaltyReason: assessment?.penalty_reason || null,
       totalAmount: assessment?.total_amount || 0,
       tenderedType: transaction?.tendered_type || 'Cash',
       amountTendered: transaction?.amount_tendered || 0,
@@ -252,7 +254,7 @@ const getTOPPDF = async (req, res, next) => {
     const { data: assessment } = await supabaseAdmin
       .from('assessments')
       .select(`
-        id, total_amount, created_at,
+        id, total_amount, penalty_amount, penalty_reason, created_at,
         assessment_line_items ( fee_type_id, amount, fee_types ( name ) )
       `)
       .eq('application_no', app_no)
@@ -280,6 +282,8 @@ const getTOPPDF = async (req, res, next) => {
       ownerName,
       assessedAt: assessment.created_at,
       lineItems,
+      penaltyAmount: Number(assessment.penalty_amount || 0),
+      penaltyReason: assessment.penalty_reason || null,
       totalAmount: assessment.total_amount,
     });
 

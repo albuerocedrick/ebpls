@@ -52,7 +52,7 @@ const finalizeAssessment = async (req, res, next) => {
 
     const { data: topAssessment } = await supabaseAdmin
       .from('assessments')
-      .select('id, total_amount, created_at, assessment_line_items ( fee_type_id, amount, fee_types ( name ) )')
+      .select('id, total_amount, penalty_amount, penalty_reason, created_at, assessment_line_items ( fee_type_id, amount, fee_types ( name ) )')
       .eq('application_no', app_no)
       .single();
 
@@ -72,6 +72,8 @@ const finalizeAssessment = async (req, res, next) => {
         ownerName,
         assessedAt:    topAssessment.created_at,
         lineItems,
+        penaltyAmount: Number(topAssessment.penalty_amount || 0),
+        penaltyReason: topAssessment.penalty_reason || null,
         totalAmount:   topAssessment.total_amount,
       });
 
@@ -631,6 +633,21 @@ const updateBmbeExemption = async (req, res, next) => {
   } catch (error) { next(error); }
 };
 
+const PenaltySchema = z.object({
+  penalty_amount: z.coerce.number().min(0).max(100000000),
+  reason: z.string().trim().max(500).optional().default(''),
+}).strict().refine(value => value.penalty_amount === 0 || value.reason.length >= 3, {
+  message: 'Provide a reason for applying a penalty (at least 3 characters).',
+});
+
+const updatePenalty = async (req, res, next) => {
+  try {
+    const input = PenaltySchema.parse(req.body);
+    const data = await assessmentService.updatePenalty(req.params.app_no, req.user.userId, input);
+    res.status(200).json({ success: true, data });
+  } catch (error) { next(error); }
+};
+
 const uploadBmbeCertificate = async (req, res, next) => {
   try {
     const input = UploadRequestPayloadSchema.parse(req.body);
@@ -767,6 +784,7 @@ const rejectPaymentProof = decidePaymentProof('Rejected');
 
 module.exports = {
   updateBmbeExemption,
+  updatePenalty,
   uploadBmbeCertificate,
   getBmbeCertificate,
   assessApplication,

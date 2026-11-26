@@ -43,7 +43,7 @@ async function getQueue(req, res, next) {
     const page = z.coerce.number().int().min(1).max(10000).default(1).parse(req.query.page);
     const limit = 25;
     const { data, error, count } = await supabaseAdmin.from('regulatory_clearances')
-      .select('application_no,status,applications!inner(status,submitted_at,businesses(business_name,bin))', { count: 'exact' })
+      .select('application_no,status,applications!inner(status,submitted_at,businesses(business_name,bin,applicant_gender,male_employees,female_employees,lgu_male_employees,lgu_female_employees))', { count: 'exact' })
       .eq('agency_code', agency).eq('status', 'Pending').in('applications.status', queueStatuses)
       .order('application_no', { ascending: true }).range((page - 1) * limit, page * limit - 1);
     if (error) throw createError('Unable to load the inspection queue.', 500);
@@ -56,7 +56,7 @@ async function getApplicationDocuments(req, res, next) {
     const agency = authorizedAgency(req);
     const applicationNo = appNumberSchema.parse(req.params.applicationNo);
     const record = await read(supabaseAdmin.from('regulatory_clearances')
-      .select('status,applications!inner(status)')
+      .select('status,applications!inner(status,businesses(business_name,bin,applicant_gender,male_employees,female_employees,lgu_male_employees,lgu_female_employees))')
       .eq('agency_code', agency).eq('application_no', applicationNo).in('applications.status', queueStatuses).maybeSingle(),
     'Unable to load the clearance.');
     if (!record || record.status !== 'Pending') throw createError('Pending clearance not found.', 404);
@@ -74,7 +74,21 @@ async function getApplicationDocuments(req, res, next) {
       })));
       return { requirement_id: document.requirement_id, name: document.requirement_types.name, files };
     }));
-    res.json({ success: true, data });
+    const biz = record.applications?.businesses;
+    const maleEmployees = Number(biz?.male_employees || 0);
+    const femaleEmployees = Number(biz?.female_employees || 0);
+    res.json({
+      success: true,
+      data,
+      meta: {
+        applicant_gender: biz?.applicant_gender ?? null,
+        male_employees: maleEmployees,
+        female_employees: femaleEmployees,
+        total_employees: maleEmployees + femaleEmployees,
+        lgu_male_employees: Number(biz?.lgu_male_employees || 0),
+        lgu_female_employees: Number(biz?.lgu_female_employees || 0),
+      },
+    });
   } catch (error) { next(error); }
 }
 

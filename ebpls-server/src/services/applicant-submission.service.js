@@ -233,22 +233,25 @@ async function resolveActivities(declaredActivities, ids = new Map()) {
   for (const activity of declaredActivities) {
     let activityName = activity.name;
     if (!activityName && activity.activity_id) {
-      const { data, error } = await supabaseAdmin.from('business_activities').select('name')
+      const { data, error } = await supabaseAdmin.from('business_activities').select('name, psic_code')
         .eq('id', activity.activity_id).eq('is_active', true).maybeSingle();
       if (error || !data) throw createError(`Select an active business activity: ID ${activity.activity_id}.`, 400);
       activityName = data.name;
+      ids.set(activityName, { id: activity.activity_id, psic_code: data.psic_code ?? null });
     }
     if (activityName && retiredActivity(activityName)) throw createError('Choose a defined business activity to replace Other Services.', 400);
     if (!ids.has(activityName)) {
-      const { data, error } = await supabaseAdmin.from('business_activities').select('id')
+      const { data, error } = await supabaseAdmin.from('business_activities').select('id, psic_code')
         .eq('name', activityName).eq('is_active', true).maybeSingle();
       if (error) throw createError('Unable to validate business activities.', 500);
       if (!data) throw createError(`Select an active business activity: ${activityName}.`, 400);
-      ids.set(activityName, data.id);
+      ids.set(activityName, { id: data.id, psic_code: data.psic_code ?? null });
     }
-    const activityId = ids.get(activityName);
+    const entry = ids.get(activityName);
+    const activityId = entry.id;
     if (activities.some(a => a.activity_id === activityId)) throw createError('Declare each business activity only once per branch.', 400);
-    activities.push({ ...activity, name: activityName, activity_id: activityId });
+    const psicCode = (typeof activity.psic_code === 'string' ? activity.psic_code.trim() : '') || entry.psic_code || null;
+    activities.push({ ...activity, name: activityName, activity_id: activityId, psic_code: psicCode });
   }
   return activities;
 }

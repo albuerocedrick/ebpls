@@ -64,6 +64,7 @@ router.post('/assess', treasuryController.assessApplication);
  */
 router.get('/assess/:app_no', treasuryController.getAssessmentByApp);
 router.put('/assess/:app_no/bmbe', treasuryController.updateBmbeExemption);
+router.put('/assess/:app_no/penalty', treasuryController.updatePenalty);
 router.post('/assess/:app_no/bmbe-certificate', treasuryController.uploadBmbeCertificate);
 router.get('/assess/:app_no/bmbe-certificate', treasuryController.getBmbeCertificate);
 

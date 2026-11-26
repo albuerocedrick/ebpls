@@ -42,10 +42,21 @@ async function updateBmbeExemption(applicationNo, officerId, payload) {
   return data;
 }
 
+async function updatePenalty(applicationNo, officerId, payload) {
+  const { data, error } = await supabaseAdmin.rpc('set_assessment_penalty', {
+    p_application_no: applicationNo,
+    p_officer_id: officerId,
+    p_penalty_amount: payload.penalty_amount,
+    p_reason: payload.reason || null,
+  });
+  if (error) throw assessmentError(error);
+  return data;
+}
+
 async function finalizeAssessment(applicationNo, officerId) {
   const { data, error } = await supabaseAdmin.rpc('finalize_automatic_assessment', { p_application_no: applicationNo, p_officer_id: officerId });
   if (error) throw assessmentError(error);
   return data;
 }
 
-module.exports = { calculateFees, createAssessment, updateBmbeExemption, finalizeAssessment };
+module.exports = { calculateFees, createAssessment, updateBmbeExemption, updatePenalty, finalizeAssessment };

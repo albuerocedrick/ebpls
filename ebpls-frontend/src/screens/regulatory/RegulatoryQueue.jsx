@@ -35,7 +35,7 @@ export default function RegulatoryQueue({ agency }) {
     if (!applicationNo) return;
     let cancelled = false;
     apiClient.get(`/api/regulatory/${encodeURIComponent(applicationNo)}/documents?${query}`).then(result => {
-      if (!cancelled) setDocuments({ applicationNo, data: result.data, revision });
+      if (!cancelled) setDocuments({ applicationNo, data: result.data, meta: result.meta, revision });
     }).catch(error => {
       if (!cancelled) setDocuments({ applicationNo, error: error.message, revision });
     });
@@ -49,6 +49,12 @@ export default function RegulatoryQueue({ agency }) {
   const files = checklist.flatMap(doc => doc.files.map(file => ({ ...file, name: doc.name })));
   const viewed = files[viewIndex];
   const hasAllDocuments = checklist.length > 0 && checklist.every(doc => doc.files.length > 0 && doc.files.every(file => file.url));
+  const personnel = activeDocuments?.meta || selection?.applications?.businesses || {};
+  const maleEmployees = Number(personnel.male_employees || 0);
+  const femaleEmployees = Number(personnel.female_employees || 0);
+  const totalEmployees = personnel.total_employees ?? (maleEmployees + femaleEmployees);
+  const lguMale = Number(personnel.lgu_male_employees || 0);
+  const lguFemale = Number(personnel.lgu_female_employees || 0);
 
   function choose(application) {
     setSelection(application);
@@ -96,7 +102,31 @@ export default function RegulatoryQueue({ agency }) {
       </section>
       <section aria-label="Clearance review" className="space-y-4 rounded-lg border border-zinc-200 bg-white p-4">
         {!selection ? <p className="text-sm text-zinc-600">Select an application to review its documents.</p> : <>
-          <div><h2 className="text-lg font-semibold">{selection.applications.businesses?.business_name}</h2><p className="text-xs text-zinc-600">{applicationNo}</p></div>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div><h2 className="text-lg font-semibold">{selection.applications.businesses?.business_name}</h2><p className="text-xs text-zinc-600">{applicationNo}</p></div>
+          </div>
+          {(agency === 'MHO' || personnel.applicant_gender || totalEmployees > 0) && (
+            <div className="grid gap-3 rounded-md border border-zinc-200 bg-zinc-50 p-3 text-xs sm:grid-cols-4">
+              <div>
+                <span className="block font-mono text-[10px] tracking-wider text-zinc-500 uppercase">Applicant Gender</span>
+                <span className="mt-0.5 block font-semibold text-zinc-900">{personnel.applicant_gender || 'Not specified'}</span>
+              </div>
+              <div>
+                <span className="block font-mono text-[10px] tracking-wider text-zinc-500 uppercase">Male Employees</span>
+                <span className="mt-0.5 block font-semibold text-zinc-900">{maleEmployees}</span>
+              </div>
+              <div>
+                <span className="block font-mono text-[10px] tracking-wider text-zinc-500 uppercase">Female Employees</span>
+                <span className="mt-0.5 block font-semibold text-zinc-900">{femaleEmployees}</span>
+              </div>
+              <div>
+                <span className="block font-mono text-[10px] tracking-wider text-zinc-500 uppercase">Total Personnel</span>
+                <span className="mt-0.5 block font-semibold text-zinc-900">
+                  {totalEmployees}{(lguMale + lguFemale) > 0 ? ` (${lguMale}M / ${lguFemale}F in LGU)` : ''}
+                </span>
+              </div>
+            </div>
+          )}
           {!activeDocuments ? <p className="text-sm text-zinc-600">Loading documents…</p>
             : activeDocuments.error ? <p role="alert" className="text-sm text-red-700">{activeDocuments.error}</p> : <>
               {files.length > 0 && <label className="block text-sm font-medium">Document

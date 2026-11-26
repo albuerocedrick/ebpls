@@ -12,7 +12,7 @@ const TABLES = [
   { id: 'clearance_types', name: 'Clearance Types', columns: ['name'] },
   { id: 'location_zones', name: 'Location Zones', columns: ['name', 'foot_traffic_level', 'min_capital_floor', 'fee_multiplier', 'is_active'] },
   { id: 'barangays', name: 'Barangays & Zoning', columns: ['name', 'zone_id', 'latitude', 'longitude', 'is_active'] },
-  { id: 'business_activities', name: 'Business Activities', columns: ['name', 'description', 'is_active'] },
+  { id: 'business_activities', name: 'Business Activities', columns: ['name', 'psic_code', 'description', 'is_active'] },
   { id: 'organization_types', name: 'Organization Types', columns: ['name'] },
   { id: 'system_settings', name: 'System Settings', columns: ['key', 'value', 'description'] }
 ];
@@ -294,6 +294,11 @@ const MasterData = () => {
     }
     if (col === 'computation_basis') {
       return <span className="text-xs font-medium font-mono text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded">{value}</span>;
+    }
+    if (col === 'psic_code') {
+      return value
+        ? <span className="text-xs font-medium font-mono text-gray-700 bg-gray-100 px-2 py-0.5 rounded">{value}</span>
+        : <span className="text-sm text-gray-400">—</span>;
     }
     if (col === 'percentage_of_id') {
       const referencedFee = data.find(item => item.id === value);

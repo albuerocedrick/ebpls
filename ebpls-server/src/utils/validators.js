@@ -30,8 +30,25 @@ const tenancySchema = z.enum(['Rented', 'Owned Commercial', 'Owned Residential']
 const stallSchema = z.array(z.string().trim().min(1).max(64)).max(50).default([])
   .refine(values => new Set(values.map(value => value.toLowerCase())).size === values.length, 'Unit / stall numbers must be unique.');
 const branchKeySchema = z.union([z.literal('main'), z.string().uuid()]);
+const optionalMoney = z.preprocess(
+  (v) => (v === '' || v === undefined ? null : v),
+  z.coerce.number().finite().min(0).max(999999999.99).nullable().optional()
+);
+const optionalShortText = (max = 255) => z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? null : v),
+  z.string().trim().max(max).nullable().optional()
+);
+const optionalGender = z.preprocess(
+  (v) => (v === '' || v === undefined ? null : v),
+  z.enum(['Male', 'Female']).nullable().optional()
+);
+const optionalHeadcount = z.preprocess(
+  (v) => (v === '' || v === undefined || v === null ? 0 : v),
+  z.coerce.number().int().min(0).max(100000).default(0)
+);
 const activitySchema = z.object({
   name: z.string().trim().min(1).max(255),
+  psic_code: optionalShortText(20),
   capitalization: z.coerce.number().positive().max(9999999999999.99),
   gross_sales_prev_year: z.coerce.number().min(0).max(9999999999999.99).default(0),
   units: z.coerce.number().int().min(1).default(1),
@@ -58,6 +75,13 @@ const submissionHeader = z.object({
   is_franchise: z.boolean().default(false),
   franchisor_name: z.string().optional(),
 
+  // Applicant Gender & Personnel Counts (Health Permit / Municipal Form)
+  applicant_gender: optionalGender,
+  male_employees: optionalHeadcount,
+  female_employees: optionalHeadcount,
+  lgu_male_employees: optionalHeadcount,
+  lgu_female_employees: optionalHeadcount,
+
   // Barangay Clearance — Phase 3C
   request_barangay_clearance: z.literal(false).default(false),
   
@@ -66,6 +90,11 @@ const submissionHeader = z.object({
 
 const branchAddress = {
   tenancy_type: tenancySchema,
+  monthly_rental: optionalMoney,
+  lessor_name: optionalShortText(255),
+  lessor_address: optionalShortText(255),
+  lessor_contact: optionalShortText(100),
+  lessor_email: optionalShortText(255),
   stall_unit_numbers: stallSchema,
   address_line1: z.string().trim().min(1).max(255),
   barangay: z.string().trim().min(1).max(100),
@@ -160,6 +189,7 @@ const CorrectionRejectSchema = z.object({
 const RenewalBranchActivitySchema = z.object({
   activity_id: z.coerce.number().int().positive().optional(),
   name: z.string().trim().min(1).max(255).optional(),
+  psic_code: optionalShortText(20),
   gross_sales_prev_year: z.coerce.number().min(0).max(9999999999999.99).default(0),
   capitalization: z.coerce.number().min(0).max(9999999999999.99).default(0),
   units: z.coerce.number().int().min(1).default(1),
@@ -173,6 +203,11 @@ const RenewalBranchSchema = z.object({
   address_line1: z.string().trim().min(1).max(255),
   barangay: z.string().trim().min(1).max(100),
   tenancy_type: tenancySchema,
+  monthly_rental: optionalMoney,
+  lessor_name: optionalShortText(255),
+  lessor_address: optionalShortText(255),
+  lessor_contact: optionalShortText(100),
+  lessor_email: optionalShortText(255),
   stall_unit_numbers: stallSchema,
   is_main: z.boolean().default(false),
   activities: z.array(RenewalBranchActivitySchema).min(1, 'Each renewed branch must declare at least one line of business.'),
@@ -182,6 +217,11 @@ const RenewalSubmissionPayloadSchema = z.object({
   business_id: z.string().uuid('A valid business UUID is required for renewal.'),
   selected_branch_ids: z.array(z.string().uuid()).min(1, 'Select at least one branch to renew.').optional(),
   unselected_branch_ids: z.array(z.string().uuid()).default([]),
+  applicant_gender: optionalGender,
+  male_employees: z.coerce.number().int().min(0).max(100000).optional(),
+  female_employees: z.coerce.number().int().min(0).max(100000).optional(),
+  lgu_male_employees: z.coerce.number().int().min(0).max(100000).optional(),
+  lgu_female_employees: z.coerce.number().int().min(0).max(100000).optional(),
   branches: z.array(RenewalBranchSchema).min(1, 'At least one branch must be included in the renewal.'),
   documents: z.array(documentSchema).default([]),
 });

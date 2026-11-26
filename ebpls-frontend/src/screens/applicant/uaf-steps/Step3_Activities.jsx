@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Search, Trash2 } from 'lucide-react';
 import apiClient from '../../../utils/apiClient';
 import { API_ENDPOINTS } from '../../../utils/constants';
 import useApplicationStore from '../../../store/applicationStore';
 import { getFormBranches } from '../../../utils/uafForm';
 
 const control = 'mt-1 block w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm';
-const emptyActivity = () => ({ name: '', capital_investment: '', gross_sales_prev_year: '', units: 1, metric_count: '' });
+const emptyActivity = () => ({ name: '', psic_code: '', capital_investment: '', gross_sales_prev_year: '', units: 1, metric_count: '' });
 
 export default function Step3_Activities() {
   const form = useApplicationStore(state => state.formData);
@@ -15,6 +15,7 @@ export default function Step3_Activities() {
   const metrics = useApplicationStore(state => state.activityMetrics);
   const setMetrics = useApplicationStore(state => state.setActivityMetrics);
   const [catalog, setCatalog] = useState([]);
+  const [psicFilter, setPsicFilter] = useState('');
   const [error, setError] = useState('');
   const branches = getFormBranches(form);
 
@@ -22,7 +23,10 @@ export default function Step3_Activities() {
     let cancelled = false;
     apiClient.get(API_ENDPOINTS.APPLICATIONS_LOOKUPS).then(response => {
       if (!cancelled) {
-        setCatalog((response.data?.business_activities || []).filter(name => name.trim().toLowerCase() !== 'other services'));
+        const items = response.data?.business_activity_catalog?.length
+          ? response.data.business_activity_catalog
+          : (response.data?.business_activities || []).map(name => ({ name, psic_code: null }));
+        setCatalog(items.filter(item => item.name?.trim().toLowerCase() !== 'other services'));
         setMetrics(response.data?.business_activity_metrics || {});
       }
     }).catch(() => {
@@ -35,8 +39,28 @@ export default function Step3_Activities() {
     update('step2', 'branches', branches.map(branch => branch.branch_key === key ? { ...branch, ...patch } : branch));
   }
 
+  const normalizedFilter = psicFilter.trim().toLowerCase();
+  const filteredCatalog = normalizedFilter
+    ? catalog.filter(item =>
+      item.name.toLowerCase().includes(normalizedFilter)
+      || (item.psic_code || '').toLowerCase().includes(normalizedFilter)
+    )
+    : catalog;
+
   return <div className="space-y-4">
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    {catalog.length > 0 && (
+      <div className="relative">
+        <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400" />
+        <input
+          type="text"
+          value={psicFilter}
+          onChange={e => setPsicFilter(e.target.value)}
+          placeholder="Filter business activities by line name or PSIC code (e.g., 4711)…"
+          className="w-full rounded-md border border-zinc-300 bg-white py-2 pr-3 pl-9 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-900 focus:outline-none"
+        />
+      </div>
+    )}
     {branches.map(branch => {
       const { branch_key, branch_name } = branch;
       const activities = branch.lineOfBusinesses?.length ? branch.lineOfBusinesses : [emptyActivity()];
@@ -48,13 +72,39 @@ export default function Step3_Activities() {
         {activities.map((activity, index) => {
           const change = patch => changeBranch(branch_key, { lineOfBusinesses: activities.map((item, i) => i === index ? { ...item, ...patch } : item) });
           const metric = metrics[activity.name];
+          const selectedCatalog = catalog.find(item => item.name === activity.name);
+          const options = selectedCatalog && !filteredCatalog.some(item => item.name === selectedCatalog.name)
+            ? [selectedCatalog, ...filteredCatalog]
+            : filteredCatalog;
           return <div key={index} className="grid gap-3 rounded-md bg-zinc-50 p-3 sm:grid-cols-2">
-            <label className="text-sm sm:col-span-2">Business activity {index + 1}
-              <select className={control} value={activity.name} disabled={!catalog.length} onChange={e => change({ name: e.target.value, metric_count: '' })}>
+            <label className="text-sm">Business activity {index + 1}
+              <select
+                className={control}
+                value={activity.name}
+                disabled={!catalog.length}
+                onChange={e => {
+                  const chosen = catalog.find(item => item.name === e.target.value);
+                  change({ name: e.target.value, psic_code: chosen?.psic_code || '', metric_count: '' });
+                }}
+              >
                 <option value="">Select a business activity</option>
-                {activity.name && !catalog.includes(activity.name) && <option value={activity.name} disabled>{activity.name} (select a replacement)</option>}
-                {catalog.map(name => <option key={name}>{name}</option>)}
+                {activity.name && !selectedCatalog && <option value={activity.name} disabled>{activity.name} (select a replacement)</option>}
+                {options.map(item => (
+                  <option key={item.name} value={item.name}>
+                    {item.psic_code ? `[${item.psic_code}] ${item.name}` : item.name}
+                  </option>
+                ))}
               </select>
+            </label>
+            <label className="text-sm">PSIC code (auto-filled, optional sub-code)
+              <input
+                type="text"
+                maxLength={20}
+                placeholder={selectedCatalog?.psic_code || 'e.g., 4711'}
+                className={`${control} font-mono`}
+                value={activity.psic_code ?? selectedCatalog?.psic_code ?? ''}
+                onChange={e => change({ psic_code: e.target.value })}
+              />
             </label>
             <label className="text-sm">Capital investment (₱)
               <input type="number" min="0.01" step="0.01" className={control} value={activity.capital_investment ?? ''} onChange={e => change({ capital_investment: e.target.value })} />

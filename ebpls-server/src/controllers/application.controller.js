@@ -206,6 +206,8 @@ const getStatus = async (req, res, next) => {
         assessments (
           id,
           total_amount,
+        penalty_amount,
+        penalty_reason,
           transactions (verification_status, or_number, rejection_reason, tendered_type)
         )
       `)
@@ -310,8 +312,18 @@ const getApplicationForEdit = async (req, res, next) => {
           longitude,
           is_renting,
           tenancy_type,
+          monthly_rental,
+          lessor_name,
+          lessor_address,
+          lessor_contact,
+          lessor_email,
+          applicant_gender,
+          male_employees,
+          female_employees,
+          lgu_male_employees,
+          lgu_female_employees,
           stall_unit_numbers,
-          business_branches ( branch_id, branch_key, branch_name, address_line1, barangay, tenancy_type, stall_unit_numbers, is_main )
+          business_branches ( branch_id, branch_key, branch_name, address_line1, barangay, tenancy_type, monthly_rental, lessor_name, lessor_address, lessor_contact, lessor_email, stall_unit_numbers, is_main )
         )
       `)
       .eq('application_no', app_no)
@@ -335,7 +347,8 @@ const getApplicationForEdit = async (req, res, next) => {
         gross_sales_prev_year,
         metric_count,
         branch_id,
-        business_activities ( name )
+        psic_code,
+        business_activities ( name, psic_code )
       `)
       .eq('application_no', app_no);
 
@@ -367,6 +380,7 @@ const getApplicationForEdit = async (req, res, next) => {
     const biz = app.businesses;
     const toActivity = (a) => ({
       name: a.business_activities?.name || '',
+      psic_code: a.psic_code || a.business_activities?.psic_code || '',
       capital_investment: String(a.capitalization || 0),
       gross_sales_prev_year: String(a.gross_sales_prev_year ?? 0),
       units: 1,
@@ -393,6 +407,11 @@ const getApplicationForEdit = async (req, res, next) => {
           dti_sec_cda_reg_no: biz.dti_sec_cda_reg_no,
           is_franchise: biz.is_franchise,
           franchisor_name: biz.franchisor_name,
+          applicant_gender: biz.applicant_gender || '',
+          male_employees: biz.male_employees ?? 0,
+          female_employees: biz.female_employees ?? 0,
+          lgu_male_employees: biz.lgu_male_employees ?? 0,
+          lgu_female_employees: biz.lgu_female_employees ?? 0,
         },
         step2: {
           address_line1: biz.address_line1,
@@ -403,6 +422,11 @@ const getApplicationForEdit = async (req, res, next) => {
           longitude: biz.longitude,
           is_renting: biz.is_renting,
           tenancy_type: biz.tenancy_type,
+          monthly_rental: biz.monthly_rental ?? '',
+          lessor_name: biz.lessor_name || '',
+          lessor_address: biz.lessor_address || '',
+          lessor_contact: biz.lessor_contact || '',
+          lessor_email: biz.lessor_email || '',
           ...(branches.length ? { branches } : {}),
         },
         step3: {
@@ -472,7 +496,7 @@ const getUafLookups = async (req, res, next) => {
     // Fetch active barangays
     const { data: barangays } = await supabaseAdmin.from('barangays').select('name').eq('is_active', true).order('name', { ascending: true });
     // Fetch active business activities
-    const { data: activities } = await supabaseAdmin.from('business_activities').select('name').eq('is_active', true).order('name', { ascending: true });
+    const { data: activities } = await supabaseAdmin.from('business_activities').select('id, name, psic_code, description').eq('is_active', true).order('name', { ascending: true });
     // Fetch organization types
     const { data: orgTypes } = await supabaseAdmin.from('organization_types').select('id, name').order('name', { ascending: true });
 
@@ -507,7 +531,15 @@ const getUafLookups = async (req, res, next) => {
       success: true,
       data: {
         barangays: barangays?.map(b => b.name) || [],
-        business_activities: activities?.map(a => a.name).filter(name => name.trim().toLowerCase() !== 'other services') || [],
+        business_activities: (activities || []).map(a => a.name).filter(name => name.trim().toLowerCase() !== 'other services'),
+        business_activity_catalog: (activities || [])
+          .filter(a => a.name && a.name.trim().toLowerCase() !== 'other services')
+          .map(a => ({
+            id: a.id,
+            name: a.name,
+            psic_code: a.psic_code || null,
+            description: a.description || null,
+          })),
         organization_types: orgTypes || [],
         business_activity_metrics: metricsMap,
       }
@@ -585,6 +617,8 @@ const getAssessmentForApplicant = async (req, res, next) => {
       .select(`
         id,
         total_amount,
+        penalty_amount,
+        penalty_reason,
         created_at,
         assessment_line_items (
           amount,
@@ -679,6 +713,15 @@ const getAssessmentForApplicant = async (req, res, next) => {
       });
     }
 
+    const penaltyAmount = Number(assessment.penalty_amount || 0);
+    line_items.push({
+      name: 'Penalty',
+      amount: penaltyAmount,
+      computation: assessment.penalty_reason
+        ? `Surcharge / Penalty — ${assessment.penalty_reason}`
+        : 'No penalty assessed',
+    });
+
     const special_notes = [
       "Late payment surcharge of 25% applies if not paid within the prescribed period (Sec. 3A.03)"
     ];
@@ -687,6 +730,8 @@ const getAssessmentForApplicant = async (req, res, next) => {
       success: true,
       data: {
         total_amount: Number(assessment.total_amount),
+        penalty_amount: penaltyAmount,
+        penalty_reason: assessment.penalty_reason || null,
         assessed_at: assessment.created_at,
         line_items,
         special_notes
@@ -740,7 +785,7 @@ const getBusinessRenewalData = async (req, res, next) => {
 
     const { data: biz, error: bizError } = await supabaseAdmin
       .from('businesses')
-      .select('business_id, bin, business_name, trade_name, org_type_id, is_franchise, franchisor_name, dti_sec_cda_reg_no, address_line1, barangay, city, province, tenancy_type, stall_unit_numbers, is_retired, organization_types(id, name)')
+      .select('business_id, bin, business_name, trade_name, org_type_id, is_franchise, franchisor_name, dti_sec_cda_reg_no, address_line1, barangay, city, province, tenancy_type, monthly_rental, lessor_name, lessor_address, lessor_contact, lessor_email, applicant_gender, male_employees, female_employees, lgu_male_employees, lgu_female_employees, stall_unit_numbers, is_retired, organization_types(id, name)')
       .eq('business_id', businessId)
       .eq('taxpayer_id', taxpayerId)
       .maybeSingle();
@@ -760,7 +805,7 @@ const getBusinessRenewalData = async (req, res, next) => {
 
     const { data: branches, error: branchError } = await supabaseAdmin
       .from('business_branches')
-      .select('branch_id, branch_key, branch_name, address_line1, barangay, zone_id, tenancy_type, stall_unit_numbers, is_main, is_active')
+      .select('branch_id, branch_key, branch_name, address_line1, barangay, zone_id, tenancy_type, monthly_rental, lessor_name, lessor_address, lessor_contact, lessor_email, stall_unit_numbers, is_main, is_active')
       .eq('business_id', businessId)
       .order('is_main', { ascending: false });
 
@@ -771,7 +816,7 @@ const getBusinessRenewalData = async (req, res, next) => {
     if (latestAppNo) {
       const { data: acts } = await supabaseAdmin
         .from('application_activities')
-        .select('id, activity_id, branch_id, capitalization, gross_sales_prev_year, metric_count, business_activities(id, name)')
+        .select('id, activity_id, branch_id, capitalization, gross_sales_prev_year, metric_count, psic_code, business_activities(id, name, psic_code)')
         .eq('application_no', latestAppNo);
       activities = acts || [];
     }
@@ -783,6 +828,7 @@ const getBusinessRenewalData = async (req, res, next) => {
         activities: branchActs.map(a => ({
           activity_id: a.activity_id,
           name: a.business_activities?.name,
+          psic_code: a.psic_code || a.business_activities?.psic_code || null,
           capitalization: a.capitalization,
           gross_sales_prev_year: a.gross_sales_prev_year,
           metric_count: a.metric_count,

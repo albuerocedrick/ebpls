@@ -27,6 +27,72 @@ const formatCurrency = (amount) => {
   return `PHP ${Number(amount || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
+const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+const SCALES = ['', 'Thousand', 'Million', 'Billion'];
+
+function threeDigitsToWords(n) {
+  const parts = [];
+  const hundreds = Math.floor(n / 100);
+  const rem = n % 100;
+  if (hundreds > 0) parts.push(`${ONES[hundreds]} Hundred`);
+  if (rem >= 20) {
+    const t = TENS[Math.floor(rem / 10)];
+    const o = ONES[rem % 10];
+    parts.push(o ? `${t} ${o}` : t);
+  } else if (rem > 0) {
+    parts.push(ONES[rem]);
+  }
+  return parts.join(' ');
+}
+
+const amountToWords = (amount) => {
+  const totalCentavos = Math.round(Math.max(0, Number(amount || 0)) * 100);
+  const pesos = Math.floor(totalCentavos / 100);
+  const centavos = totalCentavos % 100;
+  if (pesos === 0 && centavos === 0) return 'Zero Pesos Only';
+
+  let pesoWords = 'Zero';
+  if (pesos > 0) {
+    const groups = [];
+    let remaining = pesos;
+    let scaleIdx = 0;
+    while (remaining > 0) {
+      const chunk = remaining % 1000;
+      if (chunk > 0) {
+        const chunkWords = threeDigitsToWords(chunk);
+        groups.unshift(SCALES[scaleIdx] ? `${chunkWords} ${SCALES[scaleIdx]}` : chunkWords);
+      }
+      remaining = Math.floor(remaining / 1000);
+      scaleIdx += 1;
+    }
+    pesoWords = groups.join(' ');
+  }
+
+  const pesoUnit = pesos === 1 ? 'Peso' : 'Pesos';
+  if (centavos > 0) {
+    return `${pesoWords} ${pesoUnit} and ${String(centavos).padStart(2, '0')}/100 Only`;
+  }
+  return `${pesoWords} ${pesoUnit} Only`;
+};
+
+const wrapText = (text, maxChars = 72) => {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  if (!words.length) return [''];
+  const lines = [];
+  let current = words[0];
+  for (let i = 1; i < words.length; i += 1) {
+    if (`${current} ${words[i]}`.length <= maxChars) {
+      current = `${current} ${words[i]}`;
+    } else {
+      lines.push(current);
+      current = words[i];
+    }
+  }
+  lines.push(current);
+  return lines;
+};
+
 const formatDate = (dateStr) => {
   if (!dateStr) return '—';
   return new Date(dateStr).toLocaleDateString('en-PH', {
@@ -150,7 +216,25 @@ const generatePermitPDF = async (data) => {
  * @param {object} data - { orNumber, businessName, ownerName, applicationNo, paidAt, lineItems, totalAmount, tenderedType, amountTendered, changeAmount, cashierName }
  * @returns {Promise<Buffer>}
  */
+const appendPenaltyLine = (data) => {
+  const existing = Array.isArray(data.lineItems) ? data.lineItems : [];
+  const hasPenalty = existing.some((item) => String(item.name || '').trim().toLowerCase() === 'penalty');
+  return hasPenalty ? existing : [...existing, { name: 'Penalty', amount: Number(data.penaltyAmount || 0) }];
+};
+
+const drawAmountInWords = (page, font, boldFont, leftMargin, y, totalAmount) => {
+  y -= 16;
+  page.drawText('AMOUNT IN WORDS:', { x: leftMargin, y, size: 8, font: boldFont, color: COLORS.gray });
+  y -= 13;
+  for (const line of wrapText(amountToWords(totalAmount), 72)) {
+    page.drawText(line, { x: leftMargin, y, size: 9, font: boldFont, color: COLORS.black });
+    y -= 13;
+  }
+  return y + 14;
+};
+
 const generateEResiboPDF = async (data) => {
+  data = { ...data, lineItems: appendPenaltyLine(data) };
   const pdfDoc = await PDFDocument.create();
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -201,6 +285,7 @@ const generateEResiboPDF = async (data) => {
   y -= 16;
   page.drawText('TOTAL:', { x: leftMargin, y, size: 10, font: boldFont, color: COLORS.black });
   page.drawText(formatCurrency(data.totalAmount), { x: 420, y, size: 10, font: boldFont, color: COLORS.black });
+  y = drawAmountInWords(page, font, boldFont, leftMargin, y, data.totalAmount);
   y -= 20;
 
   // Payment details
@@ -234,6 +319,7 @@ const generateEResiboPDF = async (data) => {
  * @returns {Promise<Buffer>}
  */
 const generateTOPPDF = async (data) => {
+  data = { ...data, lineItems: appendPenaltyLine(data) };
   const pdfDoc = await PDFDocument.create();
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -279,6 +365,7 @@ const generateTOPPDF = async (data) => {
   y -= 16;
   page.drawText('TOTAL AMOUNT DUE:', { x: leftMargin, y, size: 11, font: boldFont, color: COLORS.black });
   page.drawText(formatCurrency(data.totalAmount), { x: 420, y, size: 11, font: boldFont, color: COLORS.red });
+  y = drawAmountInWords(page, font, boldFont, leftMargin, y, data.totalAmount);
   y -= 40;
 
   // Instructions

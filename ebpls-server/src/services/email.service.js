@@ -531,7 +531,7 @@ const generatePermitAndReceiptAttachments = async (applicationNo) => {
     const { data: assessment } = await supabaseAdmin
       .from('assessments')
       .select(`
-        id, total_amount, created_at,
+        id, total_amount, penalty_amount, penalty_reason, created_at,
         assessment_line_items ( fee_type_id, amount, fee_types ( name ) )
       `)
       .eq('application_no', applicationNo)
@@ -558,6 +558,8 @@ const generatePermitAndReceiptAttachments = async (applicationNo) => {
         applicationNo: applicationNo,
         paidAt: transaction.paid_at,
         lineItems,
+        penaltyAmount: Number(assessment.penalty_amount || 0),
+        penaltyReason: assessment.penalty_reason || null,
         totalAmount: assessment.total_amount || 0,
         tenderedType: transaction.tendered_type || 'Cash',
         amountTendered: transaction.amount_tendered || 0,

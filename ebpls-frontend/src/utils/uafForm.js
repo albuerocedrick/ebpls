@@ -19,22 +19,50 @@ export function documentFiles(documents, requirement) {
 
 export const requirementKey = requirement => `${requirement.branch_key ?? ''}:${requirement.id}`;
 
+export const GENDERS = ['Male', 'Female'];
+
 export const initialFormState = {
-  step1: { type_id: '', business_name: '', trade_name: '', org_type_id: '', dti_sec_cda_reg_no: '', is_franchise: false, franchisor_name: '' },
-  step2: { address_line1: '', barangay: '', city: 'Liliw', province: 'Laguna', latitude: null, longitude: null, tenancy_type: 'Owned Commercial', is_renting: false, location_mismatch: false },
+  step1: {
+    type_id: '', business_name: '', trade_name: '', org_type_id: '', dti_sec_cda_reg_no: '', is_franchise: false, franchisor_name: '',
+    applicant_gender: '', male_employees: 0, female_employees: 0, lgu_male_employees: 0, lgu_female_employees: 0,
+  },
+  step2: {
+    address_line1: '', barangay: '', city: 'Liliw', province: 'Laguna', latitude: null, longitude: null, tenancy_type: 'Owned Commercial', is_renting: false, location_mismatch: false,
+    monthly_rental: '', lessor_name: '', lessor_address: '', lessor_contact: '', lessor_email: '',
+  },
   step3: { lineOfBusinesses: [], stall_unit_numbers: [] },
   step4: { request_barangay_clearance: false, documents: [] },
   step5: { attestation_agreed: false },
 };
 
+const toCount = (value) => {
+  const num = Number(value);
+  return Number.isInteger(num) && num >= 0 ? num : 0;
+};
+
 export function normalizeDraftFormData(saved = {}) {
   const form = Object.fromEntries(Object.entries(initialFormState).map(([step, defaults]) => [step, { ...structuredClone(defaults), ...saved[step] }]));
+  form.step1.applicant_gender = GENDERS.includes(form.step1.applicant_gender) ? form.step1.applicant_gender : '';
+  form.step1.male_employees = toCount(form.step1.male_employees);
+  form.step1.female_employees = toCount(form.step1.female_employees);
+  form.step1.lgu_male_employees = toCount(form.step1.lgu_male_employees);
+  form.step1.lgu_female_employees = toCount(form.step1.lgu_female_employees);
   form.step2.tenancy_type = TENANCY_TYPES.includes(form.step2.tenancy_type) && saved.step2?.tenancy_type
     ? form.step2.tenancy_type : saved.step2?.is_renting ? 'Rented' : 'Owned Commercial';
   form.step2.is_renting = form.step2.tenancy_type === 'Rented';
   form.step2.city = 'Liliw';
   form.step2.province = 'Laguna';
   form.step2.location_mismatch = false;
+  if (Array.isArray(form.step2.branches)) {
+    form.step2.branches = form.step2.branches.map(branch => ({
+      ...branch,
+      monthly_rental: branch.monthly_rental ?? '',
+      lessor_name: branch.lessor_name || '',
+      lessor_address: branch.lessor_address || '',
+      lessor_contact: branch.lessor_contact || '',
+      lessor_email: branch.lessor_email || '',
+    }));
+  }
   form.step3.stall_unit_numbers = Array.isArray(form.step3.stall_unit_numbers) ? form.step3.stall_unit_numbers : [];
   form.step4.request_barangay_clearance = false;
   // Returned-app responses and older drafts may contain several rows per ID.
@@ -58,6 +86,16 @@ export function validateWizardStep(step, form, requirements = [], metrics = {}, 
     if (!s.org_type_id) errors.push('Organization Type is required.');
     if (!s.business_name?.trim()) errors.push('Business Name is required.');
     if (s.is_franchise && !s.franchisor_name?.trim()) errors.push('Franchisor Name is required.');
+    if (!GENDERS.includes(s.applicant_gender)) errors.push('Applicant Gender is required.');
+    for (const [field, label] of [
+      ['male_employees', 'Male employees in establishment'],
+      ['female_employees', 'Female employees in establishment'],
+      ['lgu_male_employees', 'Male employees residing in LGU'],
+      ['lgu_female_employees', 'Female employees residing in LGU'],
+    ]) {
+      const n = Number(s[field] ?? 0);
+      if (!Number.isInteger(n) || n < 0) errors.push(`${label} must be zero or a positive whole number.`);
+    }
   }
   if (step === 2) {
     const branches = getFormBranches(form);
@@ -69,6 +107,9 @@ export function validateWizardStep(step, form, requirements = [], metrics = {}, 
       const barangay = barangays.find(b => b.name === branch.barangay);
       if (!barangay || !barangay.zone?.is_active) errors.push(`${label}: Select a barangay with an active zone.`);
       if (!TENANCY_TYPES.includes(branch.tenancy_type)) errors.push(`${label}: Select the property tenancy.`);
+      if (branch.tenancy_type === 'Rented' && !(Number(branch.monthly_rental) > 0)) {
+        errors.push(`${label}: Enter the monthly rental amount (₱).`);
+      }
     });
   }
   if (step === 3) {
@@ -83,6 +124,7 @@ export function validateWizardStep(step, form, requirements = [], metrics = {}, 
         if (activity.name?.trim().toLowerCase() === 'other services') errors.push(`${label}: Replace Other Services with a defined activity.`);
         if (names.has(activity.name)) errors.push(`${label}: Declare each business activity only once.`);
         names.add(activity.name);
+        if (activity.psic_code && activity.psic_code.trim().length > 20) errors.push(`Line of Business #${i + 1}: PSIC code must be at most 20 characters.`);
         if (!(Number(activity.capital_investment) > 0)) errors.push(`Line of Business #${i + 1}: Capital Investment must be greater than zero.`);
         const grossSales = Number(activity.gross_sales_prev_year || 0);
         if (!Number.isFinite(grossSales) || grossSales < 0) errors.push(`Line of Business #${i + 1}: Previous year gross sales must be zero or greater.`);
@@ -107,27 +149,57 @@ export function validateWizardStep(step, form, requirements = [], metrics = {}, 
   return errors;
 }
 
+const branchRentalFields = (branch) => (
+  branch.tenancy_type === 'Rented'
+    ? {
+        monthly_rental: branch.monthly_rental !== '' && branch.monthly_rental !== null && branch.monthly_rental !== undefined
+          ? Number(branch.monthly_rental)
+          : null,
+        lessor_name: branch.lessor_name?.trim() || null,
+        lessor_address: branch.lessor_address?.trim() || null,
+        lessor_contact: branch.lessor_contact?.trim() || null,
+        lessor_email: branch.lessor_email?.trim() || null,
+      }
+    : {
+        monthly_rental: null,
+        lessor_name: null,
+        lessor_address: null,
+        lessor_contact: null,
+        lessor_email: null,
+      }
+);
+
 export function buildSubmissionPayload(form, requirements, applicationNo) {
   const header = {
     ...form.step1, application_no: applicationNo || undefined,
     type_id: Number(form.step1.type_id), org_type_id: Number(form.step1.org_type_id),
+    applicant_gender: form.step1.applicant_gender || null,
+    male_employees: Number(form.step1.male_employees || 0),
+    female_employees: Number(form.step1.female_employees || 0),
+    lgu_male_employees: Number(form.step1.lgu_male_employees || 0),
+    lgu_female_employees: Number(form.step1.lgu_female_employees || 0),
     request_barangay_clearance: false, attestation_agreed: form.step5.attestation_agreed,
     documents: requirements.flatMap(requirement => documentFiles(form.step4.documents, requirement).map(file => ({
       requirement_id: requirement.id, branch_key: requirement.branch_key, file_path: file.file_path, file_name: file.file_name || '',
     }))),
   };
   const activities = branch => (branch.lineOfBusinesses || []).map(a => ({
-    name: a.name, capitalization: Number(a.capital_investment), gross_sales_prev_year: Number(a.gross_sales_prev_year || 0),
-    units: Number(a.units || 1), metric_count: a.metric_count ? Number(a.metric_count) : null,
+    name: a.name,
+    psic_code: a.psic_code?.trim() || null,
+    capitalization: Number(a.capital_investment),
+    gross_sales_prev_year: Number(a.gross_sales_prev_year || 0),
+    units: Number(a.units || 1),
+    metric_count: a.metric_count ? Number(a.metric_count) : null,
   }));
   if (form.step2.branches?.length || requirements.some(requirement => 'branch_key' in requirement)) {
     return { ...header, branches: getFormBranches(form).map(branch => ({
       branch_key: branch.branch_key, branch_name: branch.branch_name.trim(), address_line1: branch.address_line1, barangay: branch.barangay,
-      tenancy_type: branch.tenancy_type, stall_unit_numbers: (branch.stall_unit_numbers || []).map(s => s.trim()), activities: activities(branch),
+      tenancy_type: branch.tenancy_type, ...branchRentalFields(branch),
+      stall_unit_numbers: (branch.stall_unit_numbers || []).map(s => s.trim()), activities: activities(branch),
     })) };
   }
   return {
-    ...header, ...form.step2, city: 'Liliw', province: 'Laguna', is_renting: form.step2.tenancy_type === 'Rented',
+    ...header, ...form.step2, ...branchRentalFields(form.step2), city: 'Liliw', province: 'Laguna', is_renting: form.step2.tenancy_type === 'Rented',
     stall_unit_numbers: form.step3.stall_unit_numbers.map(s => s.trim()),
     activities: activities(form.step3),
   };

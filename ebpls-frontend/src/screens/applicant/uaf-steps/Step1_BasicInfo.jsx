@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import useApplicationStore from '../../../store/applicationStore';
-import { Building, Tag } from 'lucide-react';
+import { Building, Tag, Users } from 'lucide-react';
 import apiClient from '../../../utils/apiClient';
 import { API_ENDPOINTS } from '../../../utils/constants';
 import Select from '../../../components/ui/Select';
@@ -46,9 +46,14 @@ const Step1_BasicInfo = () => {
     const { name, value, type, checked } = e.target;
     const val = type === 'checkbox' ? checked : value;
     
-    // Convert numeric IDs to actual numbers instead of strings for DB compatibility
+    // Convert numeric IDs and headcounts to numbers for DB/Zod compatibility
     const numericFields = ['type_id', 'org_type_id'];
-    const finalVal = numericFields.includes(name) && val !== '' ? Number(val) : val;
+    const countFields = ['male_employees', 'female_employees', 'lgu_male_employees', 'lgu_female_employees'];
+    const finalVal = countFields.includes(name)
+      ? (val === '' ? 0 : Math.max(0, Number.parseInt(val, 10) || 0))
+      : numericFields.includes(name) && val !== ''
+        ? Number(val)
+        : val;
 
     setFormField('step1', name, finalVal);
 
@@ -180,6 +185,89 @@ const Step1_BasicInfo = () => {
             )}
           </div>
         </div>
+      </div>
+
+      {/* Section 3: Applicant Gender & Employees (Health Permit Reference) */}
+      <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 font-mono text-[10px] tracking-[0.16em] text-zinc-600 uppercase">
+            <Users size={14} className="text-zinc-500" />
+            Applicant &amp; employee details
+          </h3>
+          <span className="rounded bg-white px-2 py-0.5 font-mono text-[10px] text-zinc-600 border border-zinc-200">
+            Total employees: {Number(data.male_employees || 0) + Number(data.female_employees || 0)}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div>
+            <Select
+              label="Applicant Gender"
+              required
+              name="applicant_gender"
+              value={data.applicant_gender || ''}
+              onChange={handleChange}
+            >
+              <option value="" disabled>Select gender</option>
+              <option value="Male">Male</option>
+              <option value="Female">Female</option>
+            </Select>
+          </div>
+          <div>
+            <label className={labelClasses}>Male employees in establishment</label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              name="male_employees"
+              value={data.male_employees ?? 0}
+              onChange={handleChange}
+              className={inputClasses}
+            />
+          </div>
+          <div>
+            <label className={labelClasses}>Female employees in establishment</label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              name="female_employees"
+              value={data.female_employees ?? 0}
+              onChange={handleChange}
+              className={inputClasses}
+            />
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-4 border-t border-zinc-200 pt-4 md:grid-cols-2">
+          <div>
+            <label className={labelClasses}>Male employees residing in LGU (optional)</label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              name="lgu_male_employees"
+              value={data.lgu_male_employees ?? 0}
+              onChange={handleChange}
+              className={inputClasses}
+            />
+          </div>
+          <div>
+            <label className={labelClasses}>Female employees residing in LGU (optional)</label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              name="lgu_female_employees"
+              value={data.lgu_female_employees ?? 0}
+              onChange={handleChange}
+              className={inputClasses}
+            />
+          </div>
+        </div>
+        <p className="mt-3 text-xs text-zinc-500">
+          Used by the Municipal Health Office (MHO) for Health &amp; Sanitary Permit review. Does not alter assessment fee rules.
+        </p>
       </div>
 
     </div>
