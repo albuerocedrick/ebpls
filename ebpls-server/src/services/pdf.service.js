@@ -106,19 +106,21 @@ const formatDate = (dateStr) => {
  * Draws a centered header block for municipality documents.
  */
 const drawMunicipalityHeader = (page, font, boldFont, yStart) => {
-  const { width } = page.getSize();
-  let y = yStart;
+  const width = page.getWidth();
+  const lineSpacing = 14;
+  const lines = [
+    { text: 'Republic of the Philippines', font, size: 9, color: COLORS.gray },
+    { text: 'Province of Laguna', font, size: 9, color: COLORS.gray },
+    { text: 'MUNICIPALITY OF LILIW', font: boldFont, size: 12, color: COLORS.black },
+    { text: 'Office of the Municipal Mayor', font, size: 9, color: COLORS.gray },
+  ];
 
-  page.drawText('Republic of the Philippines', { x: width / 2 - 80, y, size: 9, font, color: COLORS.gray });
-  y -= 14;
-  page.drawText('Province of Laguna', { x: width / 2 - 55, y, size: 9, font, color: COLORS.gray });
-  y -= 14;
-  page.drawText('MUNICIPALITY OF LILIW', { x: width / 2 - 75, y, size: 12, font: boldFont, color: COLORS.black });
-  y -= 14;
-  page.drawText('Office of the Municipal Mayor', { x: width / 2 - 72, y, size: 9, font, color: COLORS.gray });
-  y -= 30;
+  lines.forEach(({ text, font, size, color }, index) => {
+    const x = (width - font.widthOfTextAtSize(text, size)) / 2;
+    page.drawText(text, { x, y: yStart - index * lineSpacing, size, font, color });
+  });
 
-  return y;
+  return yStart - (lines.length - 1) * lineSpacing - 30;
 };
 
 /**
