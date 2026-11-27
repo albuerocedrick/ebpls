@@ -1,6 +1,6 @@
 // src/screens/applicant/UAFWizardScreen.jsx
 
-import React, { useState, useEffect } from 'react';
+import { createElement, useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { 
   FileEdit, MapPin, Store, FileText, CheckSquare, 
@@ -12,6 +12,7 @@ import { formatDateTime } from '../../utils/formatters';
 import { ROUTES, API_ENDPOINTS } from '../../utils/constants';
 import apiClient from '../../utils/apiClient';
 import Button from '../../components/ui/Button';
+import ApplicationPrivacyGate from '../../components/applicant/ApplicationPrivacyGate';
 import useApplicableRequirements from '../../hooks/useApplicableRequirements';
 import useBarangayLookup from '../../hooks/useBarangayLookup';
 import { validateWizardStep, buildSubmissionPayload } from '../../utils/uafForm';
@@ -30,10 +31,8 @@ const WIZARD_STEPS = [
   { id: 5, label: 'Review',        icon: CheckSquare },
 ];
 
-const UAFWizardScreen = () => {
+const ApplicationWizard = ({ editAppNo }) => {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const editAppNo = searchParams.get('edit');
   const [stepErrors, setStepErrors] = useState([]);
   const [feedback, setFeedback] = useState(null); // BPLO remarks for returned apps
   const [editLoading, setEditLoading] = useState(!!editAppNo);
@@ -109,7 +108,7 @@ const UAFWizardScreen = () => {
       if (requirementsLoading || requirementsError) errors.push(requirementsError || 'Wait for document requirements to load.');
       if (!formData.step5.attestation_agreed) errors.push('Please agree to the applicant attestation.');
       if (errors.length) { setStepErrors(errors); return; }
-      const payload = buildSubmissionPayload(formData, requirements, editAppNo);
+      const payload = { ...buildSubmissionPayload(formData, requirements, editAppNo), privacy_agreed: true };
 
       const response = await apiClient.post(API_ENDPOINTS.APPLICATIONS_SUBMIT, payload);
 
@@ -284,7 +283,7 @@ const UAFWizardScreen = () => {
 
         <div className="flex items-center gap-3 border-b border-zinc-200 bg-zinc-50 px-5 py-4">
           <div className="flex h-9 w-9 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600">
-            {React.createElement(WIZARD_STEPS[current_step - 1].icon, { size: 17 })}
+            {createElement(WIZARD_STEPS[current_step - 1].icon, { size: 17 })}
           </div>
           <div>
             <span className="block font-mono text-[10px] tracking-[0.16em] text-zinc-500 uppercase">
@@ -340,4 +339,12 @@ const UAFWizardScreen = () => {
   );
 };
 
-export default UAFWizardScreen;
+export default function UAFWizardScreen() {
+  const [params] = useSearchParams();
+  const editAppNo = params.get('edit');
+  return (
+    <ApplicationPrivacyGate key={editAppNo ?? 'new'}>
+      <ApplicationWizard editAppNo={editAppNo} />
+    </ApplicationPrivacyGate>
+  );
+}

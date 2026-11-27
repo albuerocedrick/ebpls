@@ -7,19 +7,23 @@ const NotificationBell = () => {
   const navigate = useNavigate();
   const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotificationStore();
   const [isOpen, setIsOpen] = useState(false);
+  const [now, setNow] = useState(null);
   const dropdownRef = useRef(null);
 
   // Close dropdown on click outside
   useEffect(() => {
+    if (!isOpen) return;
     const handleClickOutside = (event) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
         setIsOpen(false);
       }
     };
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('mousedown', handleClickOutside);
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      clearInterval(timer);
+    };
   }, [isOpen]);
 
   const handleNotificationClick = (notification) => {
@@ -37,9 +41,10 @@ const NotificationBell = () => {
 
   const formatRelativeTime = (timestamp) => {
     const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
-    const diffDays = Math.round((new Date(timestamp).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-    const diffHours = Math.round((new Date(timestamp).getTime() - Date.now()) / (1000 * 60 * 60));
-    const diffMins = Math.round((new Date(timestamp).getTime() - Date.now()) / (1000 * 60));
+    const elapsed = Date.parse(timestamp) - now;
+    const diffDays = Math.round(elapsed / (1000 * 60 * 60 * 24));
+    const diffHours = Math.round(elapsed / (1000 * 60 * 60));
+    const diffMins = Math.round(elapsed / (1000 * 60));
     
     if (Math.abs(diffDays) > 0) return rtf.format(diffDays, 'day');
     if (Math.abs(diffHours) > 0) return rtf.format(diffHours, 'hour');
@@ -50,7 +55,10 @@ const NotificationBell = () => {
   return (
     <div className="relative" ref={dropdownRef}>
       <button 
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => {
+          if (!isOpen) setNow(Date.now());
+          setIsOpen(!isOpen);
+        }}
         className="relative ml-1 flex h-10 w-10 items-center justify-center rounded-md border border-zinc-200 bg-white text-zinc-600 transition-colors duration-200 hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 focus-visible:outline-none motion-reduce:transition-none"
         aria-label="Notifications"
       >

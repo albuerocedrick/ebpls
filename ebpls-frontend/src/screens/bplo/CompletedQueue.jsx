@@ -1,9 +1,28 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import apiClient from '../../utils/apiClient';
 import { API_ENDPOINTS } from '../../utils/constants';
-import { Card, Button, Badge } from '../../components/ui';
-import { RefreshCw, CheckCircle2, X, Calendar, AlertTriangle, ShieldCheck, Clock } from 'lucide-react';
+import { Card, Button } from '../../components/ui';
+import { RefreshCw, CheckCircle2, X, Calendar } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { formatDate } from '../../utils/formatters';
+
+const dateOptions = { dateStyle: 'medium', timeZone: 'Asia/Manila' };
+const dateFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', year: 'numeric', month: 'numeric', day: 'numeric' });
+
+function calendarDay(date) {
+  const parts = Object.fromEntries(dateFormat.formatToParts(date).map(part => [part.type, Number(part.value)]));
+  return Date.UTC(parts.year, parts.month - 1, parts.day);
+}
+
+function getValidityMeta(permit, asOf) {
+  if (!permit) return { status: 'UNKNOWN', label: 'No permit record' };
+  const expires = Date.parse(permit.expires_at);
+  if (!Number.isFinite(expires)) return { status: 'UNKNOWN', label: 'Validity date unavailable' };
+  if (expires < asOf) return { status: 'EXPIRED', label: 'Expired' };
+  const days = (calendarDay(expires) - calendarDay(asOf)) / 86400000;
+  if (days <= 30) return { status: 'EXPIRING', label: days === 0 ? 'Expires today' : `Expiring in ${days}d` };
+  return { status: 'ACTIVE', label: `Active (${days}d left)` };
+}
 
 const CompletedQueue = () => {
   const [applications, setApplications] = useState([]);
@@ -13,24 +32,28 @@ const CompletedQueue = () => {
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState(null);
   const [filterTab, setFilterTab] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'EXPIRING' | 'EXPIRED'
+  const [request, setRequest] = useState(0);
+  const [asOf, setAsOf] = useState(0);
 
-  const fetchCompleted = async () => {
+  function refreshCompleted() {
     setIsLoading(true);
     setError(null);
-    try {
-      const { data } = await apiClient.get(API_ENDPOINTS.BPLO_COMPLETED);
-      setApplications(data || []);
-    } catch (err) {
-      console.error('Failed to fetch completed apps:', err);
-      setError('Failed to load completed applications. Please try again.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    setRequest(value => value + 1);
+  }
 
   useEffect(() => {
-    fetchCompleted();
-  }, []);
+    let active = true;
+    apiClient.get(API_ENDPOINTS.BPLO_COMPLETED).then(({ data }) => {
+      if (!active) return;
+      setApplications(data || []);
+      setAsOf(Date.now());
+    }).catch(() => {
+      if (active) setError('Could not load completed applications. Try again.');
+    }).finally(() => {
+      if (active) setIsLoading(false);
+    });
+    return () => { active = false; };
+  }, [request]);
 
   const openNotifyModal = (appNo, businessName) => {
     setNotifyModal({ open: true, appNo, businessName });
@@ -51,7 +74,7 @@ const CompletedQueue = () => {
       });
       toast.success('Applicant notified successfully.');
       closeNotifyModal();
-      fetchCompleted();
+      refreshCompleted();
     } catch (err) {
       toast.error(err.message || 'Failed to send notification.');
     } finally {
@@ -59,39 +82,11 @@ const CompletedQueue = () => {
     }
   };
 
-  const formatDate = (dateString) => {
-    if (!dateString) return '—';
-    return new Date(dateString).toLocaleDateString('en-US', {
-      month: 'short', day: 'numeric', year: 'numeric'
-    });
-  };
-
-  // Compute validity status for each app
-  const getValidityMeta = (app) => {
+  const rows = applications.map(app => {
     const permit = Array.isArray(app.permits) ? app.permits[0] : app.permits;
-    if (!permit || !permit.expires_at) {
-      return { status: 'UNKNOWN', label: 'No Permit Issued', days: null, permitNo: '—' };
-    }
-    const expiresAt = new Date(permit.expires_at);
-    const now = new Date();
-    const diffMs = expiresAt.getTime() - now.getTime();
-    const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-    if (days < 0) {
-      return { status: 'EXPIRED', label: 'Expired', days, permitNo: permit.permit_no, expiresAt };
-    }
-    if (days <= 30) {
-      return { status: 'EXPIRING', label: `Expiring Soon (${days}d left)`, days, permitNo: permit.permit_no, expiresAt };
-    }
-    return { status: 'ACTIVE', label: `Active (${days}d left)`, days, permitNo: permit.permit_no, expiresAt };
-  };
-
-  // Filter applications by tab
-  const filteredApplications = applications.filter((app) => {
-    if (filterTab === 'ALL') return true;
-    const meta = getValidityMeta(app);
-    return meta.status === filterTab;
+    return { app, permit, validity: getValidityMeta(permit, asOf) };
   });
+  const filteredApplications = rows.filter(({ validity }) => filterTab === 'ALL' || validity.status === filterTab);
 
   return (
     <div className="p-6 space-y-6 animate-in fade-in duration-500">
@@ -105,7 +100,7 @@ const CompletedQueue = () => {
             Permitted establishments in Liliw with real-time validity window monitoring
           </p>
         </div>
-        <Button onClick={fetchCompleted} disabled={isLoading} variant="outline" className="flex items-center gap-2">
+        <Button onClick={refreshCompleted} disabled={isLoading} variant="outline" className="flex items-center gap-2">
           <RefreshCw size={15} className={isLoading ? "animate-spin" : ""} />
           Refresh
         </Button>
@@ -115,12 +110,14 @@ const CompletedQueue = () => {
       <div className="flex flex-wrap gap-2 border-b border-zinc-200 pb-3">
         {[
           { key: 'ALL', label: 'All Completed', count: applications.length },
-          { key: 'ACTIVE', label: 'Active Permits', count: applications.filter(a => getValidityMeta(a).status === 'ACTIVE').length },
-          { key: 'EXPIRING', label: 'Expiring Soon (< 30d)', count: applications.filter(a => getValidityMeta(a).status === 'EXPIRING').length },
-          { key: 'EXPIRED', label: 'Expired Permits', count: applications.filter(a => getValidityMeta(a).status === 'EXPIRED').length },
+          { key: 'ACTIVE', label: 'Active Permits', count: rows.filter(row => row.validity.status === 'ACTIVE').length },
+          { key: 'EXPIRING', label: 'Expiring within 30 days', count: rows.filter(row => row.validity.status === 'EXPIRING').length },
+          { key: 'EXPIRED', label: 'Expired Permits', count: rows.filter(row => row.validity.status === 'EXPIRED').length },
         ].map(tab => (
           <button
             key={tab.key}
+            type="button"
+            aria-pressed={filterTab === tab.key}
             onClick={() => setFilterTab(tab.key)}
             className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${
               filterTab === tab.key
@@ -140,8 +137,8 @@ const CompletedQueue = () => {
 
       {error ? (
         <Card className="p-8 text-center text-red-600">
-          <p>{error}</p>
-          <Button onClick={fetchCompleted} className="mt-4" variant="outline">Try Again</Button>
+          <p role="alert">{error}</p>
+          <Button onClick={refreshCompleted} className="mt-4" variant="outline">Try again</Button>
         </Card>
       ) : isLoading ? (
         <Card className="p-8 text-center">
@@ -165,9 +162,7 @@ const CompletedQueue = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
-                {filteredApplications.map(app => {
-                  const validity = getValidityMeta(app);
-                  return (
+                {filteredApplications.map(({ app, permit, validity }) => (
                     <tr key={app.application_no} className="hover:bg-zinc-50/70 transition-colors">
                       <td className="px-4 py-3 font-medium text-zinc-900">
                         {app.businesses?.business_name || 'N/A'}
@@ -177,11 +172,7 @@ const CompletedQueue = () => {
                       </td>
                       <td className="px-4 py-3">
                         <span className="font-mono text-zinc-800 font-semibold">{app.application_no}</span>
-                        {app.businesses?.bin && (
-                          <div className="font-mono text-[10px] text-zinc-500">
-                            {app.businesses.bin}
-                          </div>
-                        )}
+                        <div className="font-mono text-[11px] text-zinc-600">{app.businesses?.bin || 'BIN unavailable'}</div>
                       </td>
                       <td className="px-4 py-3">
                         <div className="space-y-1">
@@ -197,9 +188,11 @@ const CompletedQueue = () => {
                             <Calendar size={11} />
                             {validity.label}
                           </span>
-                          <div className="font-mono text-[11px] text-zinc-600">
-                            {validity.permitNo} · Valid until Dec 31
-                          </div>
+                          {permit?.permit_no && <p className="font-mono text-[11px] font-medium text-zinc-800">{permit.permit_no}</p>}
+                          {permit?.issued_at && <p className="text-zinc-600">Issued {formatDate(permit.issued_at, dateOptions)}</p>}
+                          {permit?.expires_at && validity.status !== 'UNKNOWN' && (
+                            <p className="text-zinc-600">Expires <time dateTime={permit.expires_at}>{formatDate(permit.expires_at, dateOptions)}</time></p>
+                          )}
                         </div>
                       </td>
                       <td className="px-4 py-3">
@@ -209,7 +202,7 @@ const CompletedQueue = () => {
                               <CheckCircle2 size={11} strokeWidth={2.5} />
                               Notified
                             </span>
-                            <span className="text-[10px] text-zinc-400">{formatDate(app.cert_notified_at)}</span>
+                            <span className="text-[10px] text-zinc-500">{formatDate(app.cert_notified_at, dateOptions)}</span>
                           </div>
                         ) : (
                           <span className="text-zinc-400 text-xs">—</span>
@@ -226,8 +219,7 @@ const CompletedQueue = () => {
                         </Button>
                       </td>
                     </tr>
-                  );
-                })}
+                ))}
               </tbody>
             </table>
           </div>

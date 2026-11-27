@@ -5,7 +5,6 @@
 // =================================================================
 
 const assessmentService = require('../services/assessment.service');
-const applicationService = require('../services/application.service');
 const { logAction, AUDIT_ACTIONS } = require('../services/audit.service');
 const { supabaseAdmin } = require('../config/supabase');
 const { createError } = require('../middlewares/error.middleware');
@@ -163,154 +162,44 @@ const getAssessmentByApp = async (req, res, next) => {
 /**
  * Record a physical payment (Cash or Manager Check) at the Treasury window.
  */
+const otcPaymentSchema = z.object({
+  application_no: z.string().trim().min(1).max(20),
+  amount_tendered: z.union([z.number(), z.string().trim().regex(/^\d+(?:\.\d{1,2})?$/).transform(Number)])
+    .pipe(z.number().positive().max(9999999999.99)),
+  tendered_type: z.enum(['Cash', 'Manager Check']),
+  check_number: z.string().trim().max(50).nullish(),
+  bank_name: z.string().trim().max(100).nullish(),
+});
+
 const recordOTCPayment = async (req, res, next) => {
   try {
-    const { application_no, amount_tendered, tendered_type, check_number, bank_name } = req.body;
-
-    // 1. Basic Validation
-    if (!['Cash', 'Manager Check'].includes(tendered_type)) {
-      throw createError('OTC only accepts Cash or Manager Check.', 400, ERROR_CODES.VALIDATION_ERROR);
-    }
-
-    if (tendered_type === 'Manager Check' && (!check_number || !bank_name)) {
-      throw createError('Check number and Bank name are required for Manager Check.', 400, ERROR_CODES.VALIDATION_ERROR);
-    }
-
-    // 2. Fetch Assessment
-    const { data: assessment, error: assErr } = await supabaseAdmin
-      .from('assessments')
-      .select('id, total_amount, status:applications(status)')
-      .eq('application_no', application_no)
-      .single();
-
-    if (assErr || !assessment) throw createError('Assessment not found.', 404, ERROR_CODES.NOT_FOUND);
-
-    if (Number(amount_tendered) < Number(assessment.total_amount)) {
-      throw createError('Tendered amount is less than the total amount due.', 400, ERROR_CODES.VALIDATION_ERROR);
-    }
-
-    const changeAmount = Number(amount_tendered) - Number(assessment.total_amount);
-
-    // Auto-generate OR number
-    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const { count, error: countErr } = await supabaseAdmin
-      .from('transactions')
-      .select('*', { count: 'exact', head: true })
-      .like('or_number', `OTC-${today}-%`);
-    
-    if (countErr) {
-      console.warn('[treasury.controller] Failed to get transaction count for OR generation. Fallback to UUID.');
-    }
-    const sequence = String((count || 0) + 1).padStart(6, '0');
-    const or_number = countErr 
-      ? `OTC-${today}-${require('crypto').randomUUID().slice(0, 6)}` 
-      : `OTC-${today}-${sequence}`;
-
-    // 3. Insert Transaction
-    const { data: transaction, error: transErr } = await supabaseAdmin
-      .from('transactions')
-      .insert({
-        assessment_id: assessment.id,
-        or_number,
-        amount_due: assessment.total_amount,
-        amount_tendered,
-        change_amount: changeAmount,
-        tendered_type,
-        check_number,
-        bank_name,
-        cashier_id: req.user.userId,
-        paid_at: new Date().toISOString()
-      })
-      .select()
-      .single();
-
-    if (transErr) {
-      if (transErr.code === '23505') throw createError('OR Number already exists.', 409, ERROR_CODES.CONFLICT);
-      throw createError('Failed to record transaction.', 500, ERROR_CODES.INTERNAL_ERROR);
-    }
-
-    // 4. State Transition: For Payment -> Paid -> Completed
-    await applicationService.updateApplicationStatus(application_no, STATUSES.PAID, req.user.userId);
-    // Auto-complete: Paid -> Completed (permit is issued upon payment)
-    await applicationService.updateApplicationStatus(application_no, STATUSES.COMPLETED, req.user.userId);
-    
-    // 5. Audit
-    await logAction({
-      userId: req.user.userId,
-      action: AUDIT_ACTIONS.OTC_PAYMENT_RECORDED,
-      entityType: 'transactions',
-      entityId: transaction.transaction_id,
-      newValue: { or_number, amount_tendered }
+    const input = otcPaymentSchema.parse(req.body);
+    const { data, error } = await supabaseAdmin.rpc('record_otc_payment', {
+      p_application_no: input.application_no,
+      p_cashier: req.user.userId,
+      p_amount: input.amount_tendered,
+      p_tender: input.tendered_type,
+      p_check_number: input.check_number || null,
+      p_bank_name: input.bank_name || null,
     });
+    if (error?.code === '22023') throw createError(error.message, 400, ERROR_CODES.VALIDATION_ERROR);
+    if (error) throw paymentError(error);
 
-    // Return response immediately — email is fire-and-forget below.
-    res.status(200).json({
-      success: true,
-      data: transaction
-    });
-
-    // Resolve the applicant via the application → businesses → taxpayers → users join.
-    const { data: appInfo } = await supabaseAdmin
-      .from('applications')
-      .select(`
-        businesses (
-          business_name,
-          taxpayers (
-            first_name, last_name,
-            users ( email, user_id )
-          )
-        )
-      `)
-      .eq('application_no', application_no)
-      .single();
-
-    const taxpayer = appInfo?.businesses?.taxpayers;
-    const userInfo = taxpayer?.users;
-
-    if (taxpayer && userInfo?.email) {
-      dispatchEmail({
-        triggerEvent:   EMAIL_TRIGGERS.PAYMENT_RECORDED,
-        recipientEmail: userInfo.email,
-        applicationNo:  application_no,
-        payload: {
-          name:           `${taxpayer.first_name} ${taxpayer.last_name}`,
-          applicationNo:  application_no,
-          businessName:   appInfo.businesses?.business_name || 'your business',
-          orNumber:       or_number,
-          amount:         assessment.total_amount,
-          paymentChannel: `Over-the-Counter (${tendered_type})`,
-        },
-      });
-
-      // PERMIT_READY email
-      dispatchEmail({
-        triggerEvent:   EMAIL_TRIGGERS.PERMIT_READY,
-        recipientEmail: userInfo.email,
-        applicationNo:  application_no,
-        payload: {
-          name:         `${taxpayer.first_name} ${taxpayer.last_name}`,
-          applicationNo: application_no,
-          businessName: appInfo.businesses?.business_name || 'your business',
-        },
-      });
-
-      // Insert in-app notification
-      if (userInfo.user_id) {
-        supabaseAdmin.from('notifications').insert({
-          user_id:        userInfo.user_id,
-          application_no: application_no,
-          type:           'PAYMENT_CONFIRMED',
-          title:          'Payment Confirmed',
-          message:        'Your OTC payment has been confirmed. Your permit is ready for download.',
-          action_url:     `/applicant/status?id=${application_no}`,
-        }).then(({ error }) => {
-          if (error) console.error('[treasury.controller] Failed to insert payment confirmed notification:', error.message);
-        });
-      }
+    const { transaction, permit, recipient, already_recorded: alreadyRecorded } = data;
+    res.status(200).json({ success: true, data: transaction, permit });
+    if (!alreadyRecorded && recipient?.email) {
+      const payload = {
+        name: [recipient.first_name, recipient.last_name].filter(Boolean).join(' '),
+        applicationNo: input.application_no,
+        businessName: recipient.business_name,
+      };
+      const destination = { recipientEmail: recipient.email, applicationNo: input.application_no };
+      dispatchEmail({ ...destination, triggerEvent: EMAIL_TRIGGERS.PAYMENT_RECORDED,
+        payload: { ...payload, orNumber: transaction.or_number, amount: transaction.amount_due,
+          paymentChannel: `Over-the-Counter (${transaction.tendered_type})` } });
+      dispatchEmail({ ...destination, triggerEvent: EMAIL_TRIGGERS.PERMIT_READY, payload });
     }
-  } catch (err) {
-    next(err);
-  }
+  } catch (error) { next(error); }
 };
 
 /**

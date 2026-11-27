@@ -1,8 +1,7 @@
 // =================================================================
 // File: src/routes/document.routes.js
 // Purpose: PDF document generation endpoints — Phase 8.
-// Policy:  All routes require authentication. Ownership checks are
-//          handled inside each controller handler.
+// Policy:  Only the blank application form is public.
 // =================================================================
 
 const express = require('express');
@@ -11,6 +10,7 @@ const {
   getEResiboPDF,
   getTOPPDF,
   getBarangayClearancePDF,
+  getApplicationFormPDF,
 } = require('../controllers/document.controller');
 
 const { authenticate } = require('../middlewares/auth.middleware');
@@ -19,8 +19,13 @@ const { ROLES } = require('../utils/constants');
 
 const router = express.Router();
 
-// All routes require authentication
+router.get('/application-form', getApplicationFormPDF);
 router.use(authenticate);
+
+router.get('/application-form/:app_no',
+  authorize(ROLES.APPLICANT, ROLES.BPLO_OFFICER, ROLES.ADMIN),
+  getApplicationFormPDF
+);
 
 // Business Permit PDF
 // Accessible by: Applicant (owner), BPLO, Admin

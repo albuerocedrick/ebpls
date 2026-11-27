@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Search, Loader2, RefreshCw, Shield, User, Power, FileText, Filter } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Search, Loader2, RefreshCw, Shield, User, Power } from 'lucide-react';
 import Select from '../../components/ui/Select';
 import apiClient from '../../utils/apiClient';
 import toast from 'react-hot-toast';
@@ -10,26 +10,30 @@ const UsersManagement = () => {
   const currentUser = useAuthStore((s) => s.user);
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [updatingId, setUpdatingId] = useState(null);
+  const [revision, setRevision] = useState(0);
+  const [loaded, setLoaded] = useState(null);
 
-  const fetchUsers = async () => {
-    setLoading(true);
-    try {
-      const query = new URLSearchParams({ page, limit: 50 });
-      if (searchTerm) query.append('search', searchTerm);
-      if (roleFilter) query.append('role', roleFilter);
+  const params = new URLSearchParams({ page, limit: 50 });
+  if (appliedSearch) params.set('search', appliedSearch);
+  if (roleFilter) params.set('role', roleFilter);
+  const url = `/api/admin/users?${params}`;
+  const currentUserId = currentUser?.userId;
+  const loading = loaded?.url !== url || loaded.revision !== revision;
 
-      const res = await apiClient.get(`/api/admin/users?${query.toString()}`);
-      if (res?.success) {
+  useEffect(() => {
+    let active = true;
+    apiClient.get(url).then(res => {
+      if (active && res?.success) {
         // Pin currently logged-in admin to the very top
         const sorted = [...res.data].sort((a, b) => {
-          const aIsMe = a.user_id === currentUser?.userId;
-          const bIsMe = b.user_id === currentUser?.userId;
+          const aIsMe = a.user_id === currentUserId;
+          const bIsMe = b.user_id === currentUserId;
           if (aIsMe && !bIsMe) return -1;
           if (!aIsMe && bIsMe) return 1;
           return 0;
@@ -37,16 +41,13 @@ const UsersManagement = () => {
         setUsers(sorted);
         setTotal(res.meta?.total || 0);
       }
-    } catch (err) {
-      toast.error('Failed to load users');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchUsers();
-  }, [page, roleFilter]);
+    }).catch(() => {
+      if (active) toast.error('Failed to load users');
+    }).finally(() => {
+      if (active) setLoaded({ url, revision });
+    });
+    return () => { active = false; };
+  }, [url, revision, currentUserId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -59,7 +60,8 @@ const UsersManagement = () => {
   const handleSearch = (e) => {
     e.preventDefault();
     setPage(1);
-    fetchUsers();
+    setAppliedSearch(searchTerm);
+    setRevision(value => value + 1);
   };
 
   const toggleUserStatus = async (userId, currentStatus) => {
@@ -69,7 +71,7 @@ const UsersManagement = () => {
       const res = await apiClient.patch(`/api/admin/users/${userId}/status`, { isActive: newStatus });
       if (res.success) {
         toast.success(res.message);
-        setUsers(users.map(u => u.user_id === userId ? { ...u, is_active: newStatus } : u));
+        setUsers(rows => rows.map(u => u.user_id === userId ? { ...u, is_active: newStatus } : u));
       }
     } catch (err) {
       toast.error(err.message || 'Failed to update user status');
@@ -84,12 +86,12 @@ const UsersManagement = () => {
       const res = await apiClient.patch(`/api/admin/users/${userId}/role`, { roleId: parseInt(newRoleId, 10) });
       if (res.success) {
         toast.success(res.message);
-        setUsers(users.map(u => u.user_id === userId ? { ...u, role_id: parseInt(newRoleId, 10), role_name: res.data.role_name } : u));
+        setUsers(rows => rows.map(u => u.user_id === userId ? { ...u, role_id: parseInt(newRoleId, 10), role_name: res.data.role_name } : u));
       }
     } catch (err) {
       toast.error(err.message || 'Failed to update user role');
       // Re-fetch to reset the select input if failed
-      fetchUsers();
+      setRevision(value => value + 1);
     } finally {
       setUpdatingId(null);
     }
@@ -105,7 +107,7 @@ const UsersManagement = () => {
           </p>
         </div>
         <button
-          onClick={() => fetchUsers()}
+          onClick={() => setRevision(value => value + 1)}
           disabled={loading}
           className="flex items-center gap-2 bg-white px-4 py-2 rounded-2xl shadow-sm border border-gray-200 text-sm font-medium hover:bg-gray-50 disabled:opacity-50"
         >

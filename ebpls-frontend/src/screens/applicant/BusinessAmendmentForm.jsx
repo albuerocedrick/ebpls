@@ -1,20 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { 
-  Building2, 
-  MapPin, 
   ArrowLeft, 
-  ArrowRight, 
   Upload, 
-  FileText, 
   Loader2, 
   AlertCircle,
   CheckCircle2,
-  HelpCircle,
-  Check,
   ShieldCheck,
   Trash2,
-  Calendar,
   AlertTriangle,
   Info
 } from 'lucide-react';

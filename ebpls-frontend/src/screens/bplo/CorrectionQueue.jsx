@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { PenTool, CheckCircle, Loader2, RefreshCw, XCircle, FileText, AlertCircle } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { PenTool, Loader2, RefreshCw, FileText } from 'lucide-react';
 import apiClient from '../../utils/apiClient';
 import toast from 'react-hot-toast';
 import { API_ENDPOINTS } from '../../utils/constants';
@@ -7,27 +7,25 @@ import CorrectionReviewModal from '../../components/bplo/CorrectionReviewModal';
 
 const CorrectionQueue = () => {
   const [requests, setRequests] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const [loadedRevision, setLoadedRevision] = useState(null);
+  const isLoading = loadedRevision !== revision;
   
   // Review Modal State
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [isDetailLoading, setIsDetailLoading] = useState(false);
 
-  const fetchQueue = async () => {
-    try {
-      setIsLoading(true);
-      const response = await apiClient.get(API_ENDPOINTS.BPLO_CORRECTIONS_PENDING);
-      setRequests(response.data || []);
-    } catch (err) {
-      toast.error('Failed to load pending correction requests.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchQueue();
-  }, []);
+    let active = true;
+    apiClient.get(API_ENDPOINTS.BPLO_CORRECTIONS_PENDING).then(response => {
+      if (active) setRequests(response.data || []);
+    }).catch(() => {
+      if (active) toast.error('Failed to load pending correction requests.');
+    }).finally(() => {
+      if (active) setLoadedRevision(revision);
+    });
+    return () => { active = false; };
+  }, [revision]);
 
   const handleReviewClick = async (id) => {
     try {
@@ -38,7 +36,7 @@ const CorrectionQueue = () => {
       } else {
         toast.error('Failed to load request details.');
       }
-    } catch (err) {
+    } catch {
       toast.error('Failed to load request details.');
     } finally {
       setIsDetailLoading(false);
@@ -51,7 +49,7 @@ const CorrectionQueue = () => {
 
   const handleModalProcessed = () => {
     setSelectedRequest(null);
-    fetchQueue(); // Refresh queue
+    setRevision(value => value + 1);
   };
 
   const formatDate = (dateStr) => {
@@ -79,7 +77,7 @@ const CorrectionQueue = () => {
         </div>
         <div className="flex items-center gap-3">
           <button
-            onClick={fetchQueue}
+            onClick={() => setRevision(value => value + 1)}
             className="p-2.5 rounded-2xl border border-gray-200 bg-white hover:bg-gray-50 transition-all text-gray-500 hover:text-gray-900"
             title="Refresh"
           >

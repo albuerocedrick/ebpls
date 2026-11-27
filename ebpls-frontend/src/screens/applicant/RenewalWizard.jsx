@@ -1,28 +1,23 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { 
-  Building2, 
   MapPin, 
   CheckCircle2, 
   AlertTriangle, 
   ArrowLeft, 
   ArrowRight, 
   Upload, 
-  FileText, 
   Loader2, 
   AlertCircle,
-  HelpCircle,
   Check,
-  ShieldCheck,
   Trash2,
-  Calendar,
-  XCircle,
   Info
 } from 'lucide-react';
 import apiClient from '../../utils/apiClient';
 import { ROUTES, API_ENDPOINTS } from '../../utils/constants';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
+import ApplicationPrivacyGate from '../../components/applicant/ApplicationPrivacyGate';
 
 const STEPS = [
   { id: 1, title: 'Select Branches & Lines', desc: 'Choose units to renew' },
@@ -33,6 +28,14 @@ const STEPS = [
 
 export default function RenewalWizard() {
   const { businessId } = useParams();
+  return (
+    <ApplicationPrivacyGate key={businessId} renewal>
+      <RenewalApplication businessId={businessId} />
+    </ApplicationPrivacyGate>
+  );
+}
+
+function RenewalApplication({ businessId }) {
   const navigate = useNavigate();
 
   const [isLoadingData, setIsLoadingData] = useState(true);
@@ -62,7 +65,7 @@ export default function RenewalWizard() {
         if (cancelled) return;
 
         if (res.success && res.data) {
-          const { business, latest_permit, branches } = res.data;
+          const { branches } = res.data;
           setBusinessData(res.data);
 
           // Default: select all active branches
@@ -309,6 +312,7 @@ export default function RenewalWizard() {
 
       const payload = {
         business_id: business.business_id,
+        privacy_agreed: true,
         applicant_gender: business.applicant_gender || null,
         male_employees: Number(business.male_employees || 0),
         female_employees: Number(business.female_employees || 0),

@@ -821,12 +821,14 @@ const runExpiryMonitor = async (req, res, next) => {
   try {
     const { simulated_date } = req.body || {};
     const { scanAndDispatchExpiryAlerts } = require('../services/expiry-monitor.service');
-
+    if (simulated_date != null && (typeof simulated_date !== 'string' || !Number.isFinite(Date.parse(simulated_date)))) {
+      throw createError('Enter a valid simulated date.', 400);
+    }
     const result = await scanAndDispatchExpiryAlerts(simulated_date || null);
 
     return res.status(200).json({
       success: true,
-      message: 'Permit expiry scan completed.',
+      message: result.dry_run ? 'Expiry preview completed. No alerts queued.' : 'Permit expiry scan completed.',
       data: result,
     });
   } catch (err) {

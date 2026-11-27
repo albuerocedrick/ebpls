@@ -234,6 +234,7 @@ test('Zod validators accept Phase 1 fields (and empty optional strings) as well 
     female_employees: 3,
     lgu_male_employees: '',
     attestation_agreed: true,
+    privacy_agreed: true,
     branches: [{
       branch_key: 'main',
       branch_name: 'Main',
@@ -254,6 +255,7 @@ test('Zod validators accept Phase 1 fields (and empty optional strings) as well 
 
   const validRenewal = RenewalSubmissionPayloadSchema.parse({
     business_id: '11111111-1111-4111-8111-111111111111',
+    privacy_agreed: true,
     applicant_gender: '',
     male_employees: 1,
     female_employees: 2,
@@ -270,17 +272,20 @@ test('Zod validators accept Phase 1 fields (and empty optional strings) as well 
   assert.equal(validRenewal.branches[0].monthly_rental, null);
   assert.equal(validRenewal.branches[0].activities[0].psic_code, '4719');
 
-  // Negative monthly rental must be rejected
-  assert.throws(() => UAFSubmissionPayloadSchema.parse({
+  const legacy = {
     type_id: 1,
     org_type_id: 1,
-    business_name: 'Neg Rent',
+    business_name: 'Legacy rental',
     address_line1: '1 St',
     barangay: 'Bayate',
     tenancy_type: 'Rented',
-    monthly_rental: -100,
+    monthly_rental: 100,
     activities: [{ name: 'Mini Mart', capitalization: 10000 }],
-  }));
+    attestation_agreed: true,
+    privacy_agreed: true,
+  };
+  assert.equal(UAFSubmissionPayloadSchema.parse(legacy).monthly_rental, 100);
+  assert.throws(() => UAFSubmissionPayloadSchema.parse({ ...legacy, monthly_rental: -100 }));
 });
 
 test('Phase 4 rental clearing, renewal persistence, and unchanged fee computation', async () => {

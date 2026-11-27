@@ -1,6 +1,6 @@
 // src/components/shared/InteractiveLocationPin.jsx
 
-import React, { useMemo } from 'react';
+import { useState } from 'react';
 import { MapContainer, TileLayer, Marker, useMapEvents, GeoJSON } from 'react-leaflet';
 import { MapPin, Info } from 'lucide-react';
 import L from 'leaflet';
@@ -47,13 +47,9 @@ const LocationMarker = ({ position, onChange }) => {
  * @param {Function} onChange - Callback receiving { lat, lng }
  */
 const InteractiveLocationPin = ({ value, onChange }) => {
-  // Memoize center to prevent map re-centering on every render
-  // If value exists, center there; otherwise fallback to Liliw.
-  const initialCenter = useMemo(() => {
-    return value && value.lat && value.lng
-      ? [value.lat, value.lng]
-      : [LILIW_CENTER.lat, LILIW_CENTER.lng];
-  }, []);
+  const [initialCenter] = useState(() => value && value.lat && value.lng
+    ? [value.lat, value.lng]
+    : [LILIW_CENTER.lat, LILIW_CENTER.lng]);
 
   return (
     <div className="flex flex-col border border-[hsl(var(--color-border,0,0%,90%))] rounded-lg overflow-hidden bg-[hsl(var(--color-surface,0,0%,100%))]">

@@ -323,7 +323,10 @@ const getApplicationDetails = async (req, res, next) => {
           latitude,
           longitude,
           tenancy_type,
-          stall_unit_numbers
+          stall_unit_numbers,
+          monthly_rental, lessor_name, lessor_address, lessor_contact, lessor_email,
+          applicant_gender, male_employees, female_employees, lgu_male_employees, lgu_female_employees,
+          taxpayers ( first_name, middle_name, last_name, suffix, contact_no, tin_no, users ( email ) )
         )
       `)
       .eq('application_no', applicationNo)
@@ -338,10 +341,12 @@ const getApplicationDetails = async (req, res, next) => {
       .from('application_activities')
       .select(`
         activity_id,
+        psic_code,
         capitalization,
         gross_sales_prev_year,
-        business_activities ( name ),
-        business_branches ( branch_id, branch_name, address_line1, barangay, tenancy_type, stall_unit_numbers, is_main, location_zones ( name ) )
+        business_activities ( name, psic_code ),
+        business_branches ( branch_id, branch_name, address_line1, barangay, tenancy_type, stall_unit_numbers, is_main,
+          monthly_rental, lessor_name, lessor_address, lessor_contact, lessor_email, location_zones ( name ) )
       `)
       .eq('application_no', applicationNo);
 
@@ -473,7 +478,9 @@ const getApplicationDetails = async (req, res, next) => {
         ...application,
         zone: zoneData,
         activities: (activities || []).map((a) => ({
+          activity_id: a.activity_id,
           name: a.business_activities?.name || `Activity ${a.activity_id}`,
+          psic_code: a.psic_code || a.business_activities?.psic_code || null,
           capitalization: a.capitalization,
           gross_sales_prev_year: a.gross_sales_prev_year,
           branch: a.business_branches || null,
@@ -820,22 +827,23 @@ const getDocumentUrl = async (req, res, next) => {
  */
 const getCompletedApplications = async (req, res, next) => {
   try {
-    const { data, error } = await supabaseAdmin
-      .from('applications')
-      .select(`
-        application_no,
-        status,
-        submitted_at,
-        cert_notified_at,
-        cert_notes,
-        businesses ( business_name, taxpayers ( first_name, last_name ) )
-      `)
-      .eq('status', STATUSES.COMPLETED)
-      .order('cert_notified_at', { ascending: false, nullsFirst: false })
+    const common = `application_no,status,submitted_at,cert_notified_at,cert_notes,
+      businesses(business_name,bin,taxpayers(first_name,last_name))`;
+    const completed = columns => supabaseAdmin.from('applications').select(columns)
+      .eq('status', STATUSES.COMPLETED).order('cert_notified_at', { ascending: false, nullsFirst: false })
       .order('submitted_at', { ascending: false });
-
+    let { data, error } = await completed(`${common},permits(permit_no,issued_at,expires_at)`);
     if (error) {
-      return next(createError('Failed to fetch completed applications', 500, ERROR_CODES.INTERNAL_ERROR));
+      const fallback = await completed(common);
+      if (fallback.error) throw createError('Failed to fetch completed applications', 500, ERROR_CODES.INTERNAL_ERROR);
+      data = fallback.data || [];
+      if (data.length) {
+        const { data: permits, error: permitError } = await supabaseAdmin.from('permits')
+          .select('application_no,permit_no,issued_at,expires_at').in('application_no', data.map(row => row.application_no));
+        if (permitError) console.warn('[bplo completed] Permit details could not be loaded:', permitError.message);
+        const byApplication = new Map((permits || []).map(({ application_no, ...permit }) => [application_no, permit]));
+        data = data.map(row => ({ ...row, permits: byApplication.get(row.application_no) || null }));
+      }
     }
 
     return res.status(200).json(successResponse('Completed applications retrieved', data || []));

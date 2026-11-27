@@ -23,6 +23,46 @@ const { issueBusinessPermit } = require('../services/permit.service');
 // HANDLERS
 // -----------------------------------------------------------------
 
+async function getApplicationFormPDF(req, res, next) {
+  try {
+    const { app_no } = req.params;
+    let buffer;
+    if (!app_no) {
+      const { data } = await supabaseAdmin.storage.from('document-templates').download('application-form.pdf');
+      if (data) {
+        const uploaded = Buffer.from(await data.arrayBuffer());
+        if (uploaded.subarray(0, 5).toString('ascii') === '%PDF-') buffer = uploaded;
+      }
+      if (!buffer) buffer = await pdfService.generateApplicationFormPDF();
+    } else {
+      let query = supabaseAdmin.from('applications').select(`
+        application_no, application_types(name),
+        businesses!inner(
+          business_name,trade_name,bin,organization_types(name),dti_sec_cda_reg_no,address_line1,barangay,city,province,
+          tenancy_type,monthly_rental,lessor_name,lessor_address,lessor_contact,lessor_email,
+          applicant_gender,male_employees,female_employees,lgu_male_employees,lgu_female_employees,
+          taxpayers(first_name,middle_name,last_name,suffix,tin_no,contact_no,users(email))
+        ),
+        application_activities(psic_code,capitalization,gross_sales_prev_year,
+          business_activities(name,psic_code),business_branches(branch_name))
+      `).eq('application_no', app_no);
+      if (req.user.roleName === ROLES.APPLICANT) {
+        if (!req.user.taxpayerId) throw createError('Application not found.', 404);
+        query = query.eq('businesses.taxpayer_id', req.user.taxpayerId);
+      }
+      const { data, error } = await query.maybeSingle();
+      if (error) throw createError('Unable to load the application form.', 500);
+      if (!data) throw createError('Application not found.', 404);
+      buffer = await pdfService.generateApplicationFormPDF(data);
+    }
+    return res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': 'attachment; filename="Liliw_Business_Permit_Application_Form.pdf"',
+      'Cache-Control': 'private, no-store',
+    }).send(buffer);
+  } catch (error) { next(error); }
+}
+
 /**
  * GET /api/documents/permit/:app_no
  * Generates and returns the Business Permit PDF.
@@ -381,4 +421,5 @@ module.exports = {
   getEResiboPDF,
   getTOPPDF,
   getBarangayClearancePDF,
+  getApplicationFormPDF,
 };

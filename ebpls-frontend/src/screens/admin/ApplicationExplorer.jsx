@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Search, Filter, Loader, RefreshCw, FileText } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Search, Loader, RefreshCw, FileText } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import Select from '../../components/ui/Select';
 import apiClient from '../../utils/apiClient';
@@ -9,42 +9,40 @@ import toast from 'react-hot-toast';
 const ApplicationExplorer = () => {
   const navigate = useNavigate();
   const [applications, setApplications] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const [loaded, setLoaded] = useState(null);
 
-  const fetchApplications = async () => {
-    setLoading(true);
-    try {
-      const query = new URLSearchParams({
-        page: page,
-        limit: 50,
-      });
-      if (searchTerm) query.append('search', searchTerm);
-      if (statusFilter) query.append('status', statusFilter);
+  const params = new URLSearchParams({ page, limit: 50 });
+  if (appliedSearch) params.set('search', appliedSearch);
+  if (statusFilter) params.set('status', statusFilter);
+  const url = `${API_ENDPOINTS.ADMIN_APPLICATIONS}?${params}`;
+  const loading = loaded?.url !== url || loaded.revision !== revision;
 
-      const res = await apiClient.get(`${API_ENDPOINTS.ADMIN_APPLICATIONS}?${query.toString()}`);
-      if (res?.success) {
+  useEffect(() => {
+    let active = true;
+    apiClient.get(url).then(res => {
+      if (active && res?.success) {
         setApplications(res.data);
         setTotal(res.meta?.total || 0);
       }
-    } catch (err) {
-      toast.error('Failed to load applications');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchApplications();
-  }, [page, statusFilter]);
+    }).catch(() => {
+      if (active) toast.error('Failed to load applications');
+    }).finally(() => {
+      if (active) setLoaded({ url, revision });
+    });
+    return () => { active = false; };
+  }, [url, revision]);
 
   const handleSearch = (e) => {
     e.preventDefault();
     setPage(1);
-    fetchApplications();
+    setAppliedSearch(searchTerm);
+    setRevision(value => value + 1);
   };
 
   const statusColors = {
@@ -68,7 +66,7 @@ const ApplicationExplorer = () => {
           </p>
         </div>
         <button
-          onClick={() => fetchApplications()}
+          onClick={() => setRevision(value => value + 1)}
           disabled={loading}
           className="flex items-center gap-2 bg-white px-4 py-2 rounded-2xl shadow-sm border border-gray-200 text-sm font-medium hover:bg-gray-50 disabled:opacity-50"
         >

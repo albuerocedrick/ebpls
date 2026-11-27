@@ -95,7 +95,7 @@ test('multi-branch submission requires separate premises documents and allows th
   const owned = payload('Owned Commercial');
   const otherBranch = '44444444-4444-4444-8444-444444444444';
   const { UAFSubmissionPayloadSchema } = require('../src/utils/validators');
-  const input = UAFSubmissionPayloadSchema.parse({ ...rented, attestation_agreed: true,
+  const input = UAFSubmissionPayloadSchema.parse({ ...rented, attestation_agreed: true, privacy_agreed: true,
     branches: [
       { ...rented, branch_key: 'main', branch_name: 'Town branch' },
       { ...owned, branch_key: otherBranch, branch_name: 'Bayate branch' },

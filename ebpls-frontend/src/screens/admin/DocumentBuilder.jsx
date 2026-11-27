@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { FileText, Upload, CheckCircle2, AlertCircle } from 'lucide-react';
 import Button from '../../components/ui/Button';
 import { apiClient } from '../../utils/apiClient';

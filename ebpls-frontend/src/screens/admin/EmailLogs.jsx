@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Mail, RefreshCw, AlertCircle, CheckCircle, Clock } from 'lucide-react';
 import Button from '../../components/ui/Button';
 import Select from '../../components/ui/Select';
@@ -15,7 +15,6 @@ const STATUS_CONFIG = {
 
 const EmailLogs = () => {
   const [logs, setLogs] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalRecords, setTotalRecords] = useState(0);
@@ -24,34 +23,43 @@ const EmailLogs = () => {
   const [filterEvent, setFilterEvent] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [loaded, setLoaded] = useState(null);
 
-  const fetchLogs = async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({ page, limit });
-      if (filterEvent) params.append('trigger_event', filterEvent);
-      if (filterStatus) params.append('status', filterStatus);
-      if (searchQuery) params.append('search', searchQuery);
+  const params = new URLSearchParams({ page, limit });
+  if (filterEvent) params.set('trigger_event', filterEvent);
+  if (filterStatus) params.set('status', filterStatus);
+  if (appliedSearch) params.set('search', appliedSearch);
+  const url = `${API_ENDPOINTS.ADMIN_EMAIL_LOGS}?${params}`;
+  const loading = loaded?.url !== url || loaded.revision !== revision;
 
-      const response = await apiClient.get(`${API_ENDPOINTS.ADMIN_EMAIL_LOGS}?${params.toString()}`);
-      if (response?.success) {
+  useEffect(() => {
+    let active = true;
+    apiClient.get(url).then(response => {
+      if (active && response?.success) {
         setLogs(response.data);
         if (response.pagination) {
           setTotalPages(response.pagination.totalPages || 1);
           setTotalRecords(response.pagination.total || 0);
         }
       }
-    } catch (err) {
+    }).catch(err => {
+      if (!active) return;
       console.error('Failed to fetch email logs:', err);
       toast.error('Failed to fetch email logs');
-    } finally {
-      setLoading(false);
-    }
-  };
+    }).finally(() => {
+      if (active) setLoaded({ url, revision });
+    });
+    return () => { active = false; };
+  }, [url, revision]);
 
-  useEffect(() => {
-    fetchLogs();
-  }, [page, filterEvent, filterStatus]);
+  const handleSearch = (event) => {
+    event.preventDefault();
+    setPage(1);
+    setAppliedSearch(searchQuery);
+    setRevision(value => value + 1);
+  };
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
@@ -66,7 +74,7 @@ const EmailLogs = () => {
           variant="secondary" 
           size="sm" 
           leftIcon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />} 
-          onClick={fetchLogs}
+          onClick={() => setRevision(value => value + 1)}
           disabled={loading}
         >
           Refresh
@@ -76,7 +84,7 @@ const EmailLogs = () => {
       {/* Search & Filters */}
       <div className="flex flex-col md:flex-row gap-4 items-end">
         <form 
-          onSubmit={(e) => { e.preventDefault(); setPage(1); fetchLogs(); }} 
+          onSubmit={handleSearch}
           className="flex-1 flex gap-3 flex-wrap items-end"
         >
           <div className="w-64 min-w-[200px]">

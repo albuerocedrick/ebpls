@@ -15,13 +15,15 @@ import {
   Calendar,
   MapPin,
   Clock,
+  Download,
   RefreshCw
 } from 'lucide-react';
 import StatusBadge from '../../components/shared/StatusBadge';
 import useApplicationStore from '../../store/applicationStore';
 import useAuthStore from '../../store/authStore';
-import { ROUTES } from '../../utils/constants';
+import { API_BASE_URL, API_ENDPOINTS, ROUTES } from '../../utils/constants';
 import apiClient from '../../utils/apiClient';
+import { formatDate } from '../../utils/formatters';
 
 const ApplicantDashboard = () => {
   const firstName = useAuthStore((state) => state.user?.firstName);
@@ -38,22 +40,19 @@ const ApplicantDashboard = () => {
   const [approvedBusinesses, setApprovedBusinesses] = useState([]);
   const [isLoadingApproved, setIsLoadingApproved] = useState(true);
   const [approvedError, setApprovedError] = useState(null);
+  const [approvedRequest, setApprovedRequest] = useState(0);
 
   useEffect(() => {
-    const fetchApprovedBusinesses = async () => {
-      try {
-        setIsLoadingApproved(true);
-        setApprovedError(null);
-        const res = await apiClient.get('/api/applications/my-approved-businesses');
-        if (res && res.success) setApprovedBusinesses(res.data || []);
-      } catch (err) {
-        setApprovedError(err.message || 'Unable to load approved businesses.');
-      } finally {
-        setIsLoadingApproved(false);
-      }
-    };
-    fetchApprovedBusinesses();
-  }, []);
+    let active = true;
+    apiClient.get('/api/applications/my-approved-businesses').then(result => {
+      if (active) setApprovedBusinesses(result.data || []);
+    }).catch(error => {
+      if (active) setApprovedError(error.message || 'Unable to load approved businesses.');
+    }).finally(() => {
+      if (active) setIsLoadingApproved(false);
+    });
+    return () => { active = false; };
+  }, [approvedRequest]);
 
   useEffect(() => {
     const fetchApplications = async () => {
@@ -86,7 +85,8 @@ const ApplicantDashboard = () => {
   return (
     <div className="space-y-6 pb-12">
       {/* Header */}
-      <div>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
         <span className="block font-mono text-[10px] tracking-[0.16em] text-zinc-500 uppercase">
           Applicant dashboard
         </span>
@@ -96,6 +96,11 @@ const ApplicantDashboard = () => {
         <p className="mt-2 text-sm leading-relaxed text-zinc-600">
           Manage your business permit applications, view approved businesses, and track renewal lifecycles.
         </p>
+        </div>
+        <a href={`${API_BASE_URL}${API_ENDPOINTS.DOCUMENTS_APPLICATION_FORM}`}
+          className="inline-flex items-center gap-2 rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-900 hover:bg-zinc-100">
+          <Download size={16} aria-hidden="true" /> Download Application Form (PDF)
+        </a>
       </div>
 
       {/* Quick Actions */}
@@ -201,12 +206,20 @@ const ApplicantDashboard = () => {
             <p className="text-xs text-zinc-500">Loading approved businesses…</p>
           </div>
         ) : approvedError ? (
-          <div className="p-6 text-center text-xs text-red-600">{approvedError}</div>
+          <div className="space-y-3 p-6 text-center text-xs">
+            <p role="alert" className="text-red-700">{approvedError}</p>
+            <button type="button" className="font-medium text-zinc-800 underline underline-offset-2" onClick={() => {
+              setApprovedError(null);
+              setIsLoadingApproved(true);
+              setApprovedRequest(value => value + 1);
+            }}>Retry approved businesses</button>
+          </div>
         ) : approvedBusinesses.length > 0 ? (
           <div className="divide-y divide-zinc-200">
             {approvedBusinesses.map((biz) => {
               const isExpired = biz.is_expired;
               const daysLeft = biz.days_until_expiry;
+              const hasExpiryDate = Number.isFinite(Date.parse(biz.permit_expires_at));
               const branches = biz.branches || [];
 
               return (
@@ -234,6 +247,8 @@ const ApplicantDashboard = () => {
                       <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium text-[11px] ${
                         isExpired
                           ? 'bg-red-100 text-red-800 border border-red-200'
+                          : !hasExpiryDate
+                          ? 'bg-zinc-100 text-zinc-600 border border-zinc-200'
                           : daysLeft <= 30
                           ? 'bg-amber-100 text-amber-800 border border-amber-200'
                           : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
@@ -241,10 +256,17 @@ const ApplicantDashboard = () => {
                         <Calendar size={12} />
                         {isExpired
                           ? 'Expired'
+                          : !hasExpiryDate
+                          ? 'Validity date unavailable'
                           : daysLeft <= 30
                           ? `Expiring Soon · ${daysLeft} days remaining`
-                          : `Active · Valid until Dec 31 (${daysLeft} days remaining)`}
+                          : `Active · ${daysLeft} days remaining`}
                       </span>
+                      {hasExpiryDate && (
+                        <span className="text-zinc-600">
+                          Expires <time dateTime={biz.permit_expires_at}>{formatDate(biz.permit_expires_at, { dateStyle: 'medium', timeZone: 'Asia/Manila' })}</time>
+                        </span>
+                      )}
                       <span className="text-zinc-400">•</span>
                       <span className="text-zinc-500 font-medium">
                         {branches.length} {branches.length === 1 ? 'Branch' : 'Branches'} registered

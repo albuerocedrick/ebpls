@@ -10,7 +10,7 @@ const requirementService = require('../services/requirement.service');
 const storageService     = require('../services/storage.service');
 const validators         = require('../utils/validators');
 const { createError }    = require('../middlewares/error.middleware');
-const { ERROR_CODES }    = require('../utils/constants');
+const { ERROR_CODES, ROLES, STATUSES } = require('../utils/constants');
 const { dispatchEmail, EMAIL_TRIGGERS } = require('../services/email.service');
 
 // -----------------------------------------------------------------
@@ -744,12 +744,62 @@ const getAssessmentForApplicant = async (req, res, next) => {
 };
 
 
-/**
- * GET /api/applications/my-approved-businesses
- * Retrieves all approved businesses with their active permits, branches, and LOBs.
- */
+async function readApprovedBusinesses(taxpayerId, supabaseAdmin) {
+  const { data, error } = await supabaseAdmin.from('businesses')
+    .select(`
+      business_id, bin, business_name, trade_name, org_type_id, address_line1, barangay,
+      applicant_gender, male_employees, female_employees, lgu_male_employees, lgu_female_employees,
+      monthly_rental, organization_types(name),
+      business_branches(branch_id,branch_key,branch_name,address_line1,barangay,tenancy_type,
+        monthly_rental,stall_unit_numbers,is_main,is_active),
+      applications(application_no,type_id,status,created_at,
+        permits(permit_no,issued_at,expires_at,created_at),
+        application_activities(id,activity_id,branch_id,psic_code,capitalization,gross_sales_prev_year,metric_count,
+          business_activities(name,psic_code)))
+    `)
+    .eq('taxpayer_id', taxpayerId).eq('is_retired', false).order('created_at', { ascending: false });
+  if (error) throw error;
+
+  const now = Date.now();
+  return (data || []).flatMap(row => {
+    const { organization_types, business_branches, applications, ...business } = row;
+    const candidates = (applications || []).flatMap(application => [application.permits].flat()
+      .filter(Boolean).map(permit => ({ permit, application })));
+    candidates.sort((a, b) => Date.parse(b.permit.expires_at) - Date.parse(a.permit.expires_at) ||
+      Date.parse(b.permit.created_at) - Date.parse(a.permit.created_at) ||
+      b.permit.permit_no.localeCompare(a.permit.permit_no));
+    if (!candidates.length) return [];
+
+    const { application, permit } = candidates[0];
+    const daysToExpiry = (Date.parse(permit.expires_at) - now) / 86400000;
+    const pending = (applications || []).filter(app => Number(app.type_id) === 2 &&
+      ![STATUSES.COMPLETED, STATUSES.RETURNED].includes(app.status))
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+    const activities = (application.application_activities || []).slice().sort((a, b) => a.id - b.id);
+    const branches = (business_branches || []).slice()
+      .sort((a, b) => Number(b.is_main) - Number(a.is_main) || a.branch_name.localeCompare(b.branch_name))
+      .map(branch => ({
+        ...branch,
+        activities: activities.filter(row => row.branch_id === branch.branch_id || (row.branch_id == null && branch.is_main))
+          .map(({ activity_id, capitalization, gross_sales_prev_year, metric_count, psic_code, business_activities }) => ({
+            activity_id, capitalization, gross_sales_prev_year, metric_count,
+            name: business_activities?.name,
+            psic_code: psic_code?.trim() || business_activities?.psic_code || null,
+          })),
+      }));
+    return [{
+      ...business, org_type_name: organization_types?.name, branches,
+      permit_no: permit.permit_no, permit_issued_at: permit.issued_at, permit_expires_at: permit.expires_at,
+      is_expired: daysToExpiry < 0, days_until_expiry: Math.max(0, Math.floor(daysToExpiry)),
+      has_pending_renewal: Boolean(pending), pending_renewal_app_no: pending?.application_no ?? null,
+    }];
+  });
+}
+
+/** GET /api/applications/my-approved-businesses */
 const getMyApprovedBusinesses = async (req, res, next) => {
   try {
+    if (req.user.roleName === ROLES.ADMIN) return res.status(200).json({ success: true, data: [] });
     const taxpayerId = req.user.taxpayerId;
     if (!taxpayerId) throw createError('Taxpayer profile not found.', 403, ERROR_CODES.FORBIDDEN);
     const { supabaseAdmin } = require('../config/supabase');
@@ -758,15 +808,14 @@ const getMyApprovedBusinesses = async (req, res, next) => {
       p_taxpayer_id: taxpayerId
     });
 
-    if (error) {
-      console.error('[getMyApprovedBusinesses]', error.message);
+    if (!error && Array.isArray(data)) return res.status(200).json({ success: true, data });
+    try {
+      const businesses = await readApprovedBusinesses(taxpayerId, supabaseAdmin);
+      return res.status(200).json({ success: true, data: businesses });
+    } catch (fallbackError) {
+      console.error('[getMyApprovedBusinesses]', error?.message, fallbackError.message);
       throw createError('Unable to load approved businesses.', 500, ERROR_CODES.INTERNAL_ERROR);
     }
-
-    return res.status(200).json({
-      success: true,
-      data: data || [],
-    });
   } catch (error) {
     next(error);
   }

@@ -160,6 +160,8 @@ const DataReviewPanel = ({ applicationNo, applicationData, initialData = [], onC
             <DataRow label="Barangay" value={business?.barangay} />
             <DataRow label="City / Municipality" value={business?.city || 'Liliw'} />
             <DataRow label="Province" value={business?.province || 'Laguna'} />
+            <DataRow label="Property tenancy" value={business?.tenancy_type} />
+            {business?.tenancy_type === 'Rented' && <DataRow label="Monthly rental" value={formatCurrency(business.monthly_rental)} />}
             <DataRow label="Reference Centroid" value={
               business?.latitude && business?.longitude
                 ? `${business.latitude}, ${business.longitude}`
@@ -173,7 +175,8 @@ const DataReviewPanel = ({ applicationNo, applicationData, initialData = [], onC
             {activities.map((act, i) => (
               <div key={i} className="bg-[hsl(var(--color-surface-raised))] rounded px-3 py-2 border border-border/50">
                 <p className="text-xs font-medium text-[hsl(var(--color-text))]">{act.name}</p>
-                <div className="flex gap-4 mt-1">
+                <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                  {act.psic_code && <span className="text-[11px] text-[hsl(var(--color-text-muted))]">PSIC {act.psic_code}</span>}
                   <span className="text-[11px] text-[hsl(var(--color-text-muted))]">
                     Capital: {formatCurrency(act.capitalization)}
                   </span>

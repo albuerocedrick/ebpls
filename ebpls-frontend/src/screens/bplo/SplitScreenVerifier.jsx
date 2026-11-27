@@ -42,6 +42,7 @@ import { apiClient } from '../../utils/apiClient';
 import { API_ENDPOINTS, ROUTES, APP_STATUS, REGULATORY_AGENCIES } from '../../utils/constants';
 import useUIStore, { TOAST_TYPE } from '../../store/UIStore';
 import DataReviewPanel from '../../components/bplo/DataReviewPanel';
+import BusinessSummaryDetails from '../../components/bplo/BusinessSummaryDetails';
 
 // =========================================
 // Document Verification Status Constants
@@ -512,7 +513,7 @@ const SplitScreenVerifier = () => {
             )}
             {item.conditionDescription && !agencyMeta && (
               <span className="text-[10px] text-zinc-400 truncate mt-0.5 font-medium">
-                Required for: {item.conditionDescription}
+                Required for: {item.conditionDescription.replace(/^(?:\s*required\s+for\s*:\s*)+/i, '')}
               </span>
             )}
           </div>
@@ -826,6 +827,9 @@ const SplitScreenVerifier = () => {
                 {!!branch.stall_unit_numbers?.length && <p>Units / stalls {branch.stall_unit_numbers.join(', ')}</p>}
                 <p>{applicationData.activities.filter(activity => activity.branch?.branch_id === branch.branch_id).map(activity => activity.name).join(', ')}</p>
               </section>)}
+              {applicationData && business && (
+                <BusinessSummaryDetails key={applicationData.application_no} application={applicationData} business={business} branches={declaredBranches} />
+              )}
             </div>
           </Card>
 

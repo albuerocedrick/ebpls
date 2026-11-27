@@ -1,7 +1,7 @@
 // src/screens/bplo/RetirementQueue.jsx
 // BPLO Retirement Queue — Phase 7
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Building2, CheckCircle, Clock, Loader2, AlertTriangle, User, Calendar, RefreshCw, XCircle } from 'lucide-react';
 import Select from '../../components/ui/Select';
 import apiClient from '../../utils/apiClient';
@@ -16,36 +16,34 @@ const STATUS_COLORS = {
 
 const RetirementQueue = () => {
   const [retirements, setRetirements] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const [loaded, setLoaded] = useState(null);
   const [actionLoading, setActionLoading] = useState(null);
   const [filter, setFilter] = useState('');
+  const isLoading = loaded?.filter !== filter || loaded.revision !== revision;
 
   // Complete Retirement Modal
   const [completingItem, setCompletingItem] = useState(null);
 
-  const fetchQueue = async () => {
-    try {
-      setIsLoading(true);
-      const params = filter ? `?status=${filter}` : '';
-      const response = await apiClient.get(`/api/retirement/queue${params}`);
-      setRetirements(response.data || []);
-    } catch (err) {
-      toast.error('Failed to load retirement queue.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchQueue();
-  }, [filter]);
+    let active = true;
+    const params = filter ? `?status=${filter}` : '';
+    apiClient.get(`/api/retirement/queue${params}`).then(response => {
+      if (active) setRetirements(response.data || []);
+    }).catch(() => {
+      if (active) toast.error('Failed to load retirement queue.');
+    }).finally(() => {
+      if (active) setLoaded({ filter, revision });
+    });
+    return () => { active = false; };
+  }, [filter, revision]);
 
   const handleAcknowledge = async (id) => {
     try {
       setActionLoading(id);
       await apiClient.put(`/api/retirement/${id}/acknowledge`);
       toast.success('Retirement acknowledged and forwarded to Treasury.');
-      fetchQueue();
+      setRevision(value => value + 1);
     } catch (err) {
       toast.error(err.message || 'Failed to acknowledge.');
     } finally {
@@ -60,7 +58,7 @@ const RetirementQueue = () => {
       await apiClient.put(`/api/retirement/${completingItem.id}/complete`);
       toast.success('Business retirement completed.');
       setCompletingItem(null);
-      fetchQueue();
+      setRevision(value => value + 1);
     } catch (err) {
       toast.error(err.message || 'Failed to complete retirement.');
     } finally {
@@ -104,7 +102,7 @@ const RetirementQueue = () => {
             <option value="Completed">Completed</option>
           </Select>
           <button
-            onClick={fetchQueue}
+            onClick={() => setRevision(value => value + 1)}
             className="p-2.5 rounded-2xl border border-gray-200 bg-white hover:bg-gray-50 transition-all text-gray-500 hover:text-gray-900"
             title="Refresh"
           >

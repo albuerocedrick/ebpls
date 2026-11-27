@@ -1,8 +1,8 @@
 // src/screens/treasury/RetirementAssess.jsx
 // Treasury Officer — Assess & Record Payment for Business Retirements (Phase 7)
 
-import React, { useState, useEffect, useRef } from 'react';
-import { Building2, DollarSign, Loader2, CheckCircle, Clock, RefreshCw, Plus, Trash2, ChevronDown } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Building2, DollarSign, Loader2, CheckCircle, RefreshCw, Plus, Trash2 } from 'lucide-react';
 import apiClient from '../../utils/apiClient';
 import toast from 'react-hot-toast';
 
@@ -17,7 +17,9 @@ const STATUS_COLORS = {
 
 const RetirementAssess = () => {
   const [retirements, setRetirements] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const [loadedRevision, setLoadedRevision] = useState(null);
+  const isLoading = loadedRevision !== revision;
   const [actionLoading, setActionLoading] = useState(null);
 
   // Assess modal state
@@ -34,21 +36,17 @@ const RetirementAssess = () => {
     bank_name: '',
   });
 
-  const fetchQueue = async () => {
-    try {
-      setIsLoading(true);
-      const response = await apiClient.get('/api/retirement/queue');
-      setRetirements(response.data || []);
-    } catch (err) {
-      toast.error('Failed to load retirement queue.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchQueue();
-  }, []);
+    let active = true;
+    apiClient.get('/api/retirement/queue').then(response => {
+      if (active) setRetirements(response.data || []);
+    }).catch(() => {
+      if (active) toast.error('Failed to load retirement queue.');
+    }).finally(() => {
+      if (active) setLoadedRevision(revision);
+    });
+    return () => { active = false; };
+  }, [revision]);
 
   // --- ASSESS HANDLERS ---
   const openAssessModal = (id) => {
@@ -85,7 +83,7 @@ const RetirementAssess = () => {
       await apiClient.put(`/api/retirement/${assessingId}/assess`, { line_items: items });
       toast.success('Retirement assessed successfully.');
       setAssessingId(null);
-      fetchQueue();
+      setRevision(value => value + 1);
     } catch (err) {
       toast.error(err.message || 'Failed to assess.');
     } finally {
@@ -130,7 +128,7 @@ const RetirementAssess = () => {
       });
       toast.success('Payment recorded successfully.');
       setPayingId(null);
-      fetchQueue();
+      setRevision(value => value + 1);
     } catch (err) {
       toast.error(err.message || 'Failed to record payment.');
     } finally {
@@ -152,7 +150,7 @@ const RetirementAssess = () => {
           <p className="text-sm text-gray-500 mt-1">Assess final taxes and record OTC payments for business retirements.</p>
         </div>
         <button
-          onClick={fetchQueue}
+          onClick={() => setRevision(value => value + 1)}
           className="p-2.5 rounded-2xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-500 hover:text-gray-900 transition-all"
           title="Refresh"
         >

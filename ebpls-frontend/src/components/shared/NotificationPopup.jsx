@@ -32,10 +32,9 @@ const TYPE_CONFIG = {
 
 const DEFAULT_CONFIG = { Icon: Megaphone, label: 'Notification' };
 
-const timeAgo = (dateString) => {
+const timeAgo = (dateString, now) => {
   if (!dateString) return '';
   const date = new Date(dateString);
-  const now = new Date();
   const seconds = Math.floor((now - date) / 1000);
   
   let interval = Math.floor(seconds / 31536000);
@@ -52,33 +51,25 @@ const timeAgo = (dateString) => {
 };
 
 const NotificationPopup = () => {
-  const { notifications, newNotificationIds, markAsRead, removeNewNotificationId } = useNotificationStore();
-  const navigate = useNavigate();
-  const [timeText, setTimeText] = useState('');
-
-  // Get the first new popup notification
+  const { notifications, newNotificationIds } = useNotificationStore();
   const popup = notifications.find(n => newNotificationIds.includes(n.id));
+  return popup ? <NotificationCard key={popup.id} popup={popup} /> : null;
+};
+
+const NotificationCard = ({ popup }) => {
+  const { markAsRead, removeNewNotificationId } = useNotificationStore();
+  const navigate = useNavigate();
+  const [now, setNow] = useState(Date.now);
+  const { id } = popup;
 
   useEffect(() => {
-    if (!popup) return;
-    
-    setTimeText(timeAgo(popup.created_at));
-    const timeInterval = setInterval(() => {
-      setTimeText(timeAgo(popup.created_at));
-    }, 10000);
-
-    // Auto-dismiss after 15 seconds
-    const timer = setTimeout(() => {
-      removeNewNotificationId(popup.id);
-    }, 15000);
-    
+    const timeInterval = setInterval(() => setNow(Date.now()), 10000);
+    const timer = setTimeout(() => removeNewNotificationId(id), 15000);
     return () => {
       clearTimeout(timer);
       clearInterval(timeInterval);
     };
-  }, [popup?.id, popup?.created_at, markAsRead]);
-
-  if (!popup) return null;
+  }, [id, removeNewNotificationId]);
 
   const handleViewApplication = () => {
     markAsRead(popup.id);
@@ -138,7 +129,7 @@ const NotificationPopup = () => {
             {popup.message}
           </p>
           <p className="mt-2 font-mono text-[10px] tracking-[0.08em] text-zinc-500 uppercase">
-            {timeText}
+            {timeAgo(popup.created_at, now)}
           </p>
         </div>
 

@@ -15,7 +15,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Check, Info, RotateCcw } from "lucide-react";
+import { ArrowRight, Check, Download, Info, RotateCcw } from "lucide-react";
 
 import { gsap } from "../../lib/gsap";
 import {
@@ -24,7 +24,7 @@ import {
   revealStagger,
   whenFontsReady,
 } from "../../lib/animations";
-import { ROUTES } from "../../utils/constants";
+import { API_BASE_URL, API_ENDPOINTS, ROUTES } from "../../utils/constants";
 
 const STORAGE_KEY = "ebpls:requirements-ready";
 
@@ -342,16 +342,22 @@ export default function Requirements() {
               </ul>
             </div>
           </div>
-          <Link
-            to={ROUTES.REGISTER}
-            className="group inline-flex shrink-0 items-center gap-1.5 self-start text-sm font-medium text-zinc-900 sm:self-center"
-          >
-            Check my requirements
-            <ArrowRight
-              className="h-3.5 w-3.5 transition-transform duration-300 ease-out group-hover:translate-x-1 motion-reduce:transition-none"
-              aria-hidden="true"
-            />
-          </Link>
+          <div className="flex shrink-0 flex-col items-start gap-3">
+            <a href={`${API_BASE_URL}${API_ENDPOINTS.DOCUMENTS_APPLICATION_FORM}`}
+              className="inline-flex items-center gap-2 rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-900 hover:bg-zinc-50">
+              <Download size={16} aria-hidden="true" /> Download Application Form (PDF)
+            </a>
+            <Link
+              to={ROUTES.REGISTER}
+              className="group inline-flex shrink-0 items-center gap-1.5 self-start text-sm font-medium text-zinc-900 sm:self-center"
+            >
+              Check my requirements
+              <ArrowRight
+                className="h-3.5 w-3.5 transition-transform duration-300 ease-out group-hover:translate-x-1 motion-reduce:transition-none"
+                aria-hidden="true"
+              />
+            </Link>
+          </div>
         </div>
       </div>
     </section>

@@ -4,7 +4,6 @@ import Button from '../ui/Button';
 import apiClient from '../../utils/apiClient';
 import toast from 'react-hot-toast';
 import { API_ENDPOINTS } from '../../utils/constants';
-import useAuthStore from '../../store/authStore';
 
 const CorrectionReviewModal = ({ isOpen, onClose, request, onProcessed }) => {
   const [isProcessing, setIsProcessing] = useState(false);
@@ -47,17 +46,6 @@ const CorrectionReviewModal = ({ isOpen, onClose, request, onProcessed }) => {
       setIsProcessing(false);
     }
   };
-
-  const getProofUrl = () => {
-    if (!request.correction_request_documents || request.correction_request_documents.length === 0) return null;
-    const token = useAuthStore.getState().token;
-    // BPLO endpoint to get signed URL for the proof document
-    return `/api/bplo/corrections/${request.id}/proof?token=${token}`; // Assuming backend has this, wait, did I create a specific endpoint for proof? 
-    // In correction.controller.js getCorrectionRequestDetail returns the document.
-  };
-
-  // The backend currently returns `correction_request_documents (file_path)`. Let's assume the detail endpoint provides a signed URL if we call it, or we just display the fact that a document exists.
-  // Wait, in Task 1.3 `getCorrectionRequestDetail` I returned the full request. The user would need to fetch the detail to get the signed URL. Let's just use the detail fetched.
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200">

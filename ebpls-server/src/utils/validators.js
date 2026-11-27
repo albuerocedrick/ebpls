@@ -46,6 +46,7 @@ const optionalHeadcount = z.preprocess(
   (v) => (v === '' || v === undefined || v === null ? 0 : v),
   z.coerce.number().int().min(0).max(100000).default(0)
 );
+const privacyConsent = z.literal(true, { error: 'Acknowledge the privacy notice before submitting.' });
 const activitySchema = z.object({
   name: z.string().trim().min(1).max(255),
   psic_code: optionalShortText(20),
@@ -121,16 +122,18 @@ const branchSubmission = submissionHeader.extend({
     .min(1).max(10).refine(validBranchKeys, 'Include one main branch first and use unique branch identifiers.'),
   documents: z.array(documentSchema).max(500).default([]),
 });
-const UAFSubmissionPayloadSchema = z.union([branchSubmission, legacySubmission]).refine((data) => {
-  // Enforce franchisor name requirement if it is a franchise
-  if (data.is_franchise && (!data.franchisor_name || data.franchisor_name.trim() === '')) {
-    return false;
-  }
-  return true;
-}, {
-  message: "Franchisor name is required if the business is a franchise",
-  path: ["franchisor_name"],
-});
+const UAFSubmissionPayloadSchema = z.union([branchSubmission, legacySubmission])
+  .and(z.object({ privacy_agreed: privacyConsent }))
+  .refine((data) => {
+    // Enforce franchisor name requirement if it is a franchise
+    if (data.is_franchise && (!data.franchisor_name || data.franchisor_name.trim() === '')) {
+      return false;
+    }
+    return true;
+  }, {
+    message: "Franchisor name is required if the business is a franchise",
+    path: ["franchisor_name"],
+  });
 
 // -----------------------------------------------------------------
 // 3. Upload Request Payload Schema
@@ -215,6 +218,7 @@ const RenewalBranchSchema = z.object({
 
 const RenewalSubmissionPayloadSchema = z.object({
   business_id: z.string().uuid('A valid business UUID is required for renewal.'),
+  privacy_agreed: privacyConsent,
   selected_branch_ids: z.array(z.string().uuid()).min(1, 'Select at least one branch to renew.').optional(),
   unselected_branch_ids: z.array(z.string().uuid()).default([]),
   applicant_gender: optionalGender,

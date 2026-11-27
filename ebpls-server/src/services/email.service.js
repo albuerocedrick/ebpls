@@ -48,6 +48,27 @@ const getTimestampHtml = () => {
 
 };
 
+function permitExpiryTemplate({ name, businessName, permitNo, expiryDate, daysRemaining, actionUrl }, tier) {
+  const days = daysRemaining ?? tier;
+  const timing = days === 0 ? 'today' : `in ${days} ${days === 1 ? 'day' : 'days'}`;
+  const title = tier === 0 ? 'Business permit expired' : `Business permit expires ${timing}`;
+  const message = tier === 0
+    ? `Your permit ${permitNo} for ${businessName} expired on ${expiryDate}. We have no issued replacement permit on record.`
+    : `Your permit ${permitNo} for ${businessName} expires on ${expiryDate}.`;
+  const safeHref = escapePaymentEmail(actionUrl).replaceAll('"', '&quot;');
+  return {
+    title,
+    message,
+    subject: `eBPLS - ${title}`,
+    html: `<div style="font-family:sans-serif;max-width:600px;margin:auto;padding:24px">
+      <h2>${title}</h2><p>Hello ${escapePaymentEmail(name)},</p>
+      <p>${escapePaymentEmail(message)}</p>
+      <p><a href="${safeHref}">Review your business permit renewal</a></p>
+      ${getTimestampHtml()}<p>BPLO Office | Municipality of Liliw, Laguna</p>
+    </div>`,
+  };
+}
+
 const templates = {
   [EMAIL_TRIGGERS.PERMIT_EXPIRY_WARNING_60]: ({ name, businessName, permitNo, bin, expiryDate, actionUrl }) => ({
     subject: `eBPLS — Annual Business Permit Renewal Advisory: ${businessName} (60 Days Remaining)`,
@@ -72,45 +93,10 @@ const templates = {
       </div>`,
   }),
 
-  [EMAIL_TRIGGERS.PERMIT_EXPIRY_WARNING_30]: ({ name, businessName, permitNo, bin, expiryDate, actionUrl }) => ({
-    subject: `eBPLS — Business Permit Expiring in 30 Days: ${businessName} (Renewal Portal Open)`,
-    html: `
-      <div style="font-family: sans-serif; max-width: 600px; margin: auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 8px;">
-        <h2 style="color: #d97706;">Permit Expiring in 30 Days</h2>
-        <p>Dear <strong>${name}</strong>,</p>
-        <p>Your business permit for <strong>${businessName}</strong> (Permit No: ${permitNo}) is scheduled to expire on <strong>${expiryDate || 'December 31'}</strong> (30 days remaining).</p>
-        <p>The eBPLS Annual Renewal Portal is now accepting selective branch and line renewal declarations. You can review your approved branches, declare prior year gross sales, and file your renewal directly online.</p>
-        <div style="text-align: center; margin: 24px 0;">
-          <a href="${actionUrl || 'https://ebpls.liliw.gov.ph/applicant/dashboard'}" style="background-color: #d97706; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">Renew Permit Now</a>
-        </div>
-        ${getTimestampHtml()}
-        <hr style="border-color: #e5e7eb; margin-top: 32px;" />
-        <p style="font-size: 12px; color: #6b7280;">BPLO Office | Municipality of Liliw, Laguna</p>
-      </div>`,
-  }),
-
-  [EMAIL_TRIGGERS.PERMIT_EXPIRY_WARNING_15]: ({ name, businessName, permitNo, bin, expiryDate, actionUrl }) => ({
-    subject: `URGENT: eBPLS — 15 Days Until Permit Expiration: ${businessName}`,
-    html: `
-      <div style="font-family: sans-serif; max-width: 600px; margin: auto; padding: 24px; border: 1px solid #fecaca; border-radius: 8px; background: #fffaf0;">
-        <h2 style="color: #dc2626;">URGENT: 15 Days Remaining</h2>
-        <p>Dear <strong>${name}</strong>,</p>
-        <p>This is an urgent reminder that your Business Permit for <strong>${businessName}</strong> (Permit: ${permitNo}, BIN: ${bin}) expires on <strong>${expiryDate || 'December 31'}</strong>.</p>
-        <div style="background: #fee2e2; border-left: 4px solid #dc2626; padding: 12px 16px; border-radius: 4px; margin: 16px 0;">
-          <p style="color: #991b1b; font-size: 13px; margin: 0; line-height: 1.5;">
-            <strong>Statutory Deadline Notice:</strong> Under the Local Government Code and municipal tax ordinance, renewal applications and payments completed after <strong>January 20</strong> are subject to a <strong>25% statutory surcharge</strong> plus <strong>2% monthly interest</strong>.
-          </p>
-        </div>
-        <p>Please submit your renewal immediately through your eBPLS portal to avoid statutory surcharges and operational interruptions.</p>
-        <div style="text-align: center; margin: 24px 0;">
-          <a href="${actionUrl || 'https://ebpls.liliw.gov.ph/applicant/dashboard'}" style="background-color: #dc2626; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">File Urgent Renewal</a>
-        </div>
-        ${getTimestampHtml()}
-        <hr style="border-color: #e5e7eb; margin-top: 32px;" />
-        <p style="font-size: 12px; color: #6b7280;">BPLO Office | Municipality of Liliw, Laguna</p>
-      </div>`,
-  }),
-
+  [EMAIL_TRIGGERS.PERMIT_EXPIRY_WARNING_30]: payload => permitExpiryTemplate(payload, 30),
+  [EMAIL_TRIGGERS.PERMIT_EXPIRY_WARNING_15]: payload => permitExpiryTemplate(payload, 15),
+  [EMAIL_TRIGGERS.PERMIT_EXPIRY_WARNING_7]: payload => permitExpiryTemplate(payload, 7),
+  [EMAIL_TRIGGERS.PERMIT_EXPIRED_UNRENEWED]: payload => permitExpiryTemplate(payload, 0),
 
   [EMAIL_TRIGGERS.ACCOUNT_CREATED]: ({ name, actionLink }) => ({
     subject: `eBPLS — Verify your Account`,
@@ -599,6 +585,7 @@ const _sendEmailAsync = async ({
   payload,
   applicationNo = null,
   attachments = [],
+  queuedId = null,
 }) => {
   // Guard: triggerEvent must be a known constant.
   const templateBuilder = templates[triggerEvent];
@@ -626,7 +613,7 @@ const _sendEmailAsync = async ({
   }
 
   // Step 1: Queue the row in email_notifications (Outbox Pattern — record before send).
-  const notifId = await _queueEmail({ applicationNo, triggerEvent, recipientEmail, subject, payload });
+  const notifId = queuedId || await _queueEmail({ applicationNo, triggerEvent, recipientEmail, subject, payload });
 
   // Step 2: Attempt to send the email.
   try {
@@ -656,5 +643,6 @@ const _sendEmailAsync = async ({
 
 module.exports = {
   dispatchEmail,
+  permitExpiryTemplate,
   EMAIL_TRIGGERS, // Re-export for convenience — callers only need one import.
 };

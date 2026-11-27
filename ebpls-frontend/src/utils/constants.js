@@ -223,6 +223,7 @@ export const API_ENDPOINTS = Object.freeze({
   DOCUMENTS_ERESIBO: (transactionId) => `/api/documents/eresibo/${transactionId}`,
   DOCUMENTS_TOP: (appNo) => `/api/documents/top/${appNo}`,
   DOCUMENTS_BARANGAY: (id) => `/api/documents/barangay-clearance/${id}`,
+  DOCUMENTS_APPLICATION_FORM: '/api/documents/application-form',
   // Barangay endpoints
   BARANGAY_DOCUMENT_URL: (appNo, reqId) => `/api/barangay/applications/${appNo}/documents/${reqId}/url`,
   // Admin

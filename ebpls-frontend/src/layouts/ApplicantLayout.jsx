@@ -21,13 +21,14 @@ const ApplicantLayout = () => {
   const user = useAuthStore((s) => s.user);
 
   // Draft detection logic
-  const draft_id = useApplicationStore((state) => state.draft_id);
   const loadDraft = useApplicationStore((state) => state.loadDraft);
   const { startPolling, stopPolling } = useNotificationStore();
   const [isPromptOpen, setIsPromptOpen] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
 
   useEffect(() => {
+    if (useApplicationStore.getState().draft_id) return;
+    let active = true;
     const fetchExistingDraft = async () => {
       try {
         // Fetch draft from Postgres via API
@@ -35,24 +36,23 @@ const ApplicantLayout = () => {
         
         // Backend now returns data: null if no draft exists.
         // We only open the prompt if data actually contains a draft payload.
-        if (response && response.data && response.data.form_data) {
+        if (active && !useApplicationStore.getState().draft_id && response?.data?.form_data) {
           loadDraft(response.data.draft_id, response.data.current_step, response.data.form_data);
           setIsPromptOpen(true);
         }
       } catch (error) {
-        console.error('[Layout] Failed to check draft status:', error.message);
+        if (active) console.error('[Layout] Failed to check draft status:', error.message);
       }
     };
 
-    // Only check the server once on mount if we don't have a draft in memory.
-    // This avoids re-triggering if the user discards the draft.
-    if (!draft_id) {
-      fetchExistingDraft();
-    }
+    fetchExistingDraft();
+    return () => { active = false; };
+  }, [loadDraft]);
 
+  useEffect(() => {
     startPolling();
-    return () => stopPolling();
-  }, []); // Run only once on mount
+    return stopPolling;
+  }, [startPolling, stopPolling]);
 
   const handleLogoutConfirm = () => {
     setShowLogoutModal(false);

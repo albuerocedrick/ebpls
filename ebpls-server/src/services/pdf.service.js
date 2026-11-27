@@ -625,11 +625,135 @@ const generateJointInspectionListPDF = async (data) => {
   return Buffer.from(pdfBytes);
 };
 
+async function generateApplicationFormPDF(application = null) {
+  const pdf = await PDFDocument.create();
+  pdf.setTitle('Liliw Business Permit Application Form');
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const supported = new Set(font.getCharacterSet());
+  const printable = value => Array.from(String(value ?? '').replace(/\s+/g, ' ').trim(), character =>
+    supported.has(character.codePointAt(0)) ? character : '?').join('');
+  const margin = 48;
+  const right = 564;
+  let page;
+  let y;
+
+  function addPage() {
+    page = pdf.addPage([612, 792]);
+    if (pdf.getPageCount() === 1) {
+      y = drawMunicipalityHeader(page, font, bold, 752);
+      const title = 'BUSINESS PERMIT APPLICATION FORM';
+      page.drawText(title, { x: (612 - bold.widthOfTextAtSize(title, 15)) / 2, y, size: 15, font: bold, color: COLORS.accent });
+      y -= 24;
+    } else {
+      y = 748;
+      page.drawText('BUSINESS PERMIT APPLICATION FORM', { x: margin, y, size: 11, font: bold, color: COLORS.accent });
+      y -= 24;
+    }
+  }
+
+  function reserve(height) {
+    if (y - height < 53) addPage();
+  }
+
+  function heading(label) {
+    reserve(40);
+    page.drawRectangle({ x: margin, y: y - 5, width: right - margin, height: 19, color: COLORS.accent });
+    page.drawText(label, { x: margin + 7, y, size: 10, font: bold, color: COLORS.white });
+    y -= 22;
+  }
+
+  function field(label, value) {
+    let remaining = Array.from(printable(value));
+    const valueX = margin + 156;
+    reserve(16);
+    page.drawText(label, { x: margin, y, size: 9, font: bold, color: COLORS.black });
+    if (!remaining.length) {
+      page.drawLine({ start: { x: valueX, y: y - 3 }, end: { x: right, y: y - 3 }, thickness: 0.45, color: COLORS.lightGray });
+      y -= 16;
+      return;
+    }
+    while (remaining.length) {
+      const available = right - valueX;
+      let length = 1;
+      while (length < remaining.length && font.widthOfTextAtSize(remaining.slice(0, length + 1).join(''), 9) <= available) length++;
+      if (length < remaining.length) {
+        const lastSpace = remaining.slice(0, length).lastIndexOf(' ');
+        if (lastSpace > 0) length = lastSpace;
+      }
+      reserve(12);
+      page.drawText(remaining.slice(0, length).join(''), { x: valueX, y, size: 9, font, color: COLORS.black });
+      remaining = Array.from(remaining.slice(length).join('').trimStart());
+      y -= 12;
+    }
+    y -= 4;
+  }
+
+  const business = application?.businesses || {};
+  const owner = business.taxpayers || {};
+  const ownerName = [owner.first_name, owner.middle_name, owner.last_name, owner.suffix].filter(Boolean).join(' ');
+  const address = [business.address_line1, business.barangay, business.city, business.province].filter(Boolean).join(', ');
+  const amount = value => value == null ? '' : formatCurrency(value);
+  addPage();
+  field('Application number', application?.application_no);
+  field('Application type', application?.application_types?.name ?? 'New / Renewal / Additional Line of Business (circle one)');
+  heading('Applicant or Authorized Representative');
+  field('Owner name', ownerName);
+  field('Tax identification number', owner.tin_no);
+  field('Contact number', owner.contact_no);
+  field('Email address', owner.users?.email);
+  field('Applicant gender', business.applicant_gender);
+  heading('Business Information');
+  field('Business name', business.business_name);
+  field('Trade name', business.trade_name);
+  field('BIN', business.bin);
+  field('Organization type', business.organization_types?.name);
+  field('DTI / SEC / CDA registration', business.dti_sec_cda_reg_no);
+  field('Business address', address);
+  field('Property tenancy', business.tenancy_type);
+  field('Monthly rental', amount(business.monthly_rental));
+  field('Lessor name', business.lessor_name);
+  field('Lessor address', business.lessor_address);
+  field('Lessor contact / email', [business.lessor_contact, business.lessor_email].filter(Boolean).join(' / '));
+  heading('Employees');
+  field('Male / Female employees', application ? `${business.male_employees ?? 0} / ${business.female_employees ?? 0}` : null);
+  field('LGU residents (Male / Female)', application ? `${business.lgu_male_employees ?? 0} / ${business.lgu_female_employees ?? 0}` : null);
+  reserve(102);
+  heading('Lines of Business');
+  const activities = application?.application_activities || [];
+  const lines = activities.length ? activities : [{}];
+  for (const [index, activity] of lines.entries()) {
+    const space = index === lines.length - 1 ? 160 : 80;
+    if (index > 0 && y - space < 53) {
+      addPage();
+      heading('Lines of Business (continued)');
+    }
+    field('Line of business', activity.business_activities?.name);
+    field('PSIC code', activity.psic_code || activity.business_activities?.psic_code);
+    field('Branch', activity.business_branches?.branch_name);
+    field('Capitalization', amount(activity.capitalization));
+    field('Prior-year gross sales', amount(activity.gross_sales_prev_year));
+  }
+  reserve(82);
+  if (y < 725) y -= 6;
+  heading('Applicant Attestation');
+  page.drawText('I certify that the information provided on this form is accurate.', { x: margin, y, size: 9, font });
+  y -= 19;
+  field('Applicant signature', null);
+  field('Date', null);
+  const pages = pdf.getPages();
+  pages.forEach((current, index) => current.drawText(`Page ${index + 1} of ${pages.length}`, {
+    x: margin, y: 30, size: 8, font, color: COLORS.gray,
+  }));
+  return Buffer.from(await pdf.save());
+}
+
 module.exports = {
   generatePermitPDF,
   generateEResiboPDF,
   generateTOPPDF,
   generateBarangayClearancePDF,
   generateJointInspectionListPDF,
+  generateApplicationFormPDF,
 };
 

@@ -259,7 +259,7 @@ test('client validation requires clearance/property uploads and rejects duplicat
 });
 
 test('server and upload validation reject unsupported tenancy, municipality requests, and bad files', () => {
-  const valid={type_id:1,business_name:'Business',org_type_id:1,address_line1:'Street',barangay:'Bayate',tenancy_type:'Rented',attestation_agreed:true,activities:[{name:'Retail',capitalization:100}],stall_unit_numbers:['12']};
+  const valid={type_id:1,business_name:'Business',org_type_id:1,address_line1:'Street',barangay:'Bayate',tenancy_type:'Rented',attestation_agreed:true,privacy_agreed:true,activities:[{name:'Retail',capitalization:100}],stall_unit_numbers:['12']};
   assert.equal(UAFSubmissionPayloadSchema.parse(valid).tenancy_type,'Rented');
   for(const patch of [{tenancy_type:'Other'},{request_barangay_clearance:true},{city:'Manila'},{stall_unit_numbers:['A','a']},{activities:[]},{attestation_agreed:false}]) assert.throws(()=>UAFSubmissionPayloadSchema.parse({...valid,...patch}));
   assert.ok(DraftPayloadSchema.parse({current_step:3,form_data:{step2:{tenancy_type:'Rented'}}}));
