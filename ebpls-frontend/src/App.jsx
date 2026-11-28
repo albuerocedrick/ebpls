@@ -71,12 +71,12 @@ const RetirementQueue = lazy(() => import('./screens/bplo/RetirementQueue'));
 // Admin
 const AdminDashboard      = lazy(() => import('./screens/admin/AdminDashboard'));
 const ApplicationExplorer = lazy(() => import('./screens/admin/ApplicationExplorer'));
+const ApplicantRecord     = lazy(() => import('./screens/admin/ApplicantRecord'));
 const UsersManagement     = lazy(() => import('./screens/admin/UsersManagement'));
 const MasterData          = lazy(() => import('./screens/admin/MasterData'));
 const DocumentBuilder   = lazy(() => import('./screens/admin/DocumentBuilder'));
 const AuditLogs         = lazy(() => import('./screens/admin/AuditLogs'));
 const EmailLogs         = lazy(() => import('./screens/admin/EmailLogs'));
-
 
 // =========================================
 // Suspense Fallback
@@ -289,7 +289,7 @@ function App() {
               />
               <Route path="dashboard" element={<AdminDashboard />} />
               <Route path="applications" element={<ApplicationExplorer />} />
-              <Route path="applications/:appNo" element={<SplitScreenVerifier />} />
+              <Route path="applications/:appNo" element={<ApplicantRecord />} />
               <Route path="users" element={<UsersManagement />} />
               <Route path="master-data" element={<MasterData />} />
               <Route path="document-builder" element={<DocumentBuilder />} />

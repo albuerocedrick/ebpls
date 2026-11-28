@@ -509,6 +509,7 @@ const generatePermitAndReceiptAttachments = async (applicationNo) => {
         activities: activityNames,
         issuedAt: permit.issued_at,
         expiresAt: permit.expires_at,
+        layoutVersion: permit.layout_version ?? 1,
         issuedBy: 'Hon. Municipal Mayor',
       });
     }

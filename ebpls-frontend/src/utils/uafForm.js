@@ -1,5 +1,15 @@
 export const TENANCY_TYPES = ['Rented', 'Owned Commercial', 'Owned Residential'];
 export const MAX_BRANCHES = 10;
+export const MAX_APARTMENT_UNITS = 50;
+
+export const isApartmentActivity = name => name?.trim().toLowerCase() === 'apartment';
+
+export function validApartmentUnits(units) {
+  const identifiers = units.map(unit => unit.trim().toLowerCase());
+  return identifiers.length > 0 && identifiers.length <= MAX_APARTMENT_UNITS
+    && identifiers.every(unit => unit && unit.length <= 64)
+    && new Set(identifiers).size === identifiers.length;
+}
 
 export function getFormBranches(form) {
   return form.step2.branches?.length ? form.step2.branches : [{
@@ -11,13 +21,19 @@ export function getFormBranches(form) {
 }
 
 export function documentFiles(documents, requirement) {
-  const matching = documents.filter(doc => Number(doc.requirement_id) === requirement.id);
-  const doc = matching.find(doc => doc.branch_key === requirement.branch_key)
-    ?? (requirement.branch_key == null || requirement.branch_key === 'main' ? matching.find(doc => doc.branch_key === undefined) : null);
+  const doc = documents.find(doc => doc.branch_key === requirement.branch_key && matchesRequirement(doc, requirement))
+    ?? documents.find(doc => matchesRequirement(doc, requirement));
   return (doc?.files ?? (doc ? [doc] : [])).filter(file => file?.file_path);
 }
 
-export const requirementKey = requirement => `${requirement.branch_key ?? ''}:${requirement.id}`;
+export function matchesRequirement(document, requirement) {
+  if (Number(document.requirement_id) !== requirement.id || document.unit_identifier?.toLowerCase() !== requirement.unit_identifier?.toLowerCase()) return false;
+  return document.branch_key === requirement.branch_key
+    || (document.branch_key == null && requirement.branch_key == null)
+    || (document.branch_key === undefined && requirement.branch_key === 'main' && !requirement.unit_identifier);
+}
+
+export const requirementKey = requirement => `${requirement.branch_key ?? ''}:${requirement.id}:${requirement.unit_identifier?.toLowerCase() ?? ''}`;
 
 export const GENDERS = ['Male', 'Female'];
 
@@ -30,7 +46,7 @@ export const initialFormState = {
     address_line1: '', barangay: '', city: 'Liliw', province: 'Laguna', latitude: null, longitude: null, tenancy_type: 'Owned Commercial', is_renting: false, location_mismatch: false,
     monthly_rental: '', lessor_name: '', lessor_address: '', lessor_contact: '', lessor_email: '',
   },
-  step3: { lineOfBusinesses: [], stall_unit_numbers: [] },
+  step3: { lineOfBusinesses: [], stall_unit_numbers: [], apartment_units: [] },
   step4: { request_barangay_clearance: false, documents: [] },
   step5: { attestation_agreed: false },
 };
@@ -69,8 +85,8 @@ export function normalizeDraftFormData(saved = {}) {
   const documents = new Map();
   for (const document of form.step4.documents || []) {
     const id = Number(document.requirement_id);
-    const key = `${document.branch_key ?? ''}:${id}`;
-    const group = documents.get(key) || { requirement_id: id, branch_key: document.branch_key, files: [] };
+    const key = requirementKey({ ...document, id });
+    const group = documents.get(key) || { requirement_id: id, branch_key: document.branch_key, unit_identifier: document.unit_identifier, files: [] };
     group.files.push(...(document.files || [document]).filter(file => file?.file_path).map(file => ({ ...file, url: undefined })));
     documents.set(key, group);
   }
@@ -118,6 +134,9 @@ export function validateWizardStep(step, form, requirements = [], metrics = {}, 
       const label = branch.branch_name || 'Branch';
       if (!activities.length) errors.push(`${label}: Declare at least one line of business.`);
       if (activities.length > 50) errors.push(`${label}: Declare at most 50 activities.`);
+      if (activities.some(activity => isApartmentActivity(activity.name)) && !validApartmentUnits(branch.apartment_units || [])) {
+        errors.push(`${label}: Enter a unique door or unit identifier for each apartment (up to ${MAX_APARTMENT_UNITS}).`);
+      }
       const names = new Set();
       activities.forEach((activity, i) => {
         if (!activity.name?.trim()) errors.push(`Line of Business #${i + 1}: select a business activity.`);
@@ -142,7 +161,8 @@ export function validateWizardStep(step, form, requirements = [], metrics = {}, 
       const files = documentFiles(form.step4.documents, requirement);
       const min = requirement.name === 'Valid Government ID' ? 2 : 1;
       const branchName = getFormBranches(form).find(branch => branch.branch_key === requirement.branch_key)?.branch_name;
-      if (files.length < min) errors.push(`Please upload ${min === 2 ? 'both sides of ' : ''}${requirement.name}${branchName ? ` for ${branchName}` : ''}.`);
+      const unitLabel = requirement.unit_identifier ? `, door ${requirement.unit_identifier}` : '';
+      if (files.length < min) errors.push(`Please upload ${min === 2 ? 'both sides of ' : ''}${requirement.name}${branchName ? ` for ${branchName}` : ''}${unitLabel}.`);
       if (files.length > requirement.max_files) errors.push(`${requirement.name}: maximum ${requirement.max_files} files.`);
     }
   }
@@ -180,14 +200,15 @@ export function buildSubmissionPayload(form, requirements, applicationNo) {
     lgu_female_employees: Number(form.step1.lgu_female_employees || 0),
     request_barangay_clearance: false, attestation_agreed: form.step5.attestation_agreed,
     documents: requirements.flatMap(requirement => documentFiles(form.step4.documents, requirement).map(file => ({
-      requirement_id: requirement.id, branch_key: requirement.branch_key, file_path: file.file_path, file_name: file.file_name || '',
+      requirement_id: requirement.id, branch_key: requirement.branch_key, unit_identifier: requirement.unit_identifier,
+      file_path: file.file_path, file_name: file.file_name || '',
     }))),
   };
   const activities = branch => (branch.lineOfBusinesses || []).map(a => ({
     name: a.name,
     psic_code: a.psic_code?.trim() || null,
     capitalization: Number(a.capital_investment),
-    gross_sales_prev_year: Number(a.gross_sales_prev_year || 0),
+    gross_sales_prev_year: a.gross_sales_prev_year === '' || a.gross_sales_prev_year == null ? undefined : Number(a.gross_sales_prev_year),
     units: Number(a.units || 1),
     metric_count: a.metric_count ? Number(a.metric_count) : null,
   }));
@@ -196,11 +217,15 @@ export function buildSubmissionPayload(form, requirements, applicationNo) {
       branch_key: branch.branch_key, branch_name: branch.branch_name.trim(), address_line1: branch.address_line1, barangay: branch.barangay,
       tenancy_type: branch.tenancy_type, ...branchRentalFields(branch),
       stall_unit_numbers: (branch.stall_unit_numbers || []).map(s => s.trim()), activities: activities(branch),
+      apartment_units: (branch.lineOfBusinesses || []).some(activity => isApartmentActivity(activity.name))
+        ? (branch.apartment_units || []).map(unit => unit.trim()) : [],
     })) };
   }
   return {
     ...header, ...form.step2, ...branchRentalFields(form.step2), city: 'Liliw', province: 'Laguna', is_renting: form.step2.tenancy_type === 'Rented',
     stall_unit_numbers: form.step3.stall_unit_numbers.map(s => s.trim()),
+    apartment_units: (form.step3.lineOfBusinesses || []).some(activity => isApartmentActivity(activity.name))
+      ? (form.step3.apartment_units || []).map(unit => unit.trim()) : [],
     activities: activities(form.step3),
   };
 }

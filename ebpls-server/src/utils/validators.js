@@ -47,11 +47,16 @@ const optionalHeadcount = z.preprocess(
   z.coerce.number().int().min(0).max(100000).default(0)
 );
 const privacyConsent = z.literal(true, { error: 'Acknowledge the privacy notice before submitting.' });
+const apartmentUnit = z.string().trim().min(1).max(64);
+const apartmentUnits = z.array(apartmentUnit).max(50).default([])
+  .refine(units => new Set(units.map(unit => unit.toLowerCase())).size === units.length, 'Apartment door identifiers must be unique within each branch.');
+const grossSalesDeclaration = z.preprocess(value => value === '' || value === null ? undefined : value,
+  z.coerce.number().min(0).max(9999999999999.99).optional());
 const activitySchema = z.object({
   name: z.string().trim().min(1).max(255),
   psic_code: optionalShortText(20),
   capitalization: z.coerce.number().positive().max(9999999999999.99),
-  gross_sales_prev_year: z.coerce.number().min(0).max(9999999999999.99).default(0),
+  gross_sales_prev_year: grossSalesDeclaration,
   units: z.coerce.number().int().min(1).default(1),
   metric_count: z.coerce.number().int().positive().max(2147483647).optional().nullable(),
 });
@@ -60,6 +65,7 @@ const documentSchema = z.object({
   file_path: z.string().min(1),
   file_name: z.string().optional().default(''),
   branch_key: branchKeySchema.nullish(),
+  unit_identifier: apartmentUnit.nullish(),
 });
 const submissionHeader = z.object({
   // Application Data
@@ -97,6 +103,7 @@ const branchAddress = {
   lessor_contact: optionalShortText(100),
   lessor_email: optionalShortText(255),
   stall_unit_numbers: stallSchema,
+  apartment_units: apartmentUnits,
   address_line1: z.string().trim().min(1).max(255),
   barangay: z.string().trim().min(1).max(100),
   activities: z.array(activitySchema).min(1).max(50),
@@ -120,7 +127,7 @@ function validBranchKeys(branches) {
 const branchSubmission = submissionHeader.extend({
   branches: z.array(z.object({ ...branchAddress, branch_key: branchKeySchema, branch_name: z.string().trim().min(1).max(100) }))
     .min(1).max(10).refine(validBranchKeys, 'Include one main branch first and use unique branch identifiers.'),
-  documents: z.array(documentSchema).max(500).default([]),
+  documents: z.array(documentSchema).max(1000).default([]),
 });
 const UAFSubmissionPayloadSchema = z.union([branchSubmission, legacySubmission])
   .and(z.object({ privacy_agreed: privacyConsent }))
@@ -169,8 +176,11 @@ const BranchRequirementsSchema = z.object({
     branch_key: branchKeySchema,
     tenancy_type: tenancySchema,
     activity_names: z.array(z.string().max(255)).max(50),
-  })).min(1).max(10).refine(validBranchKeys, 'Include one main branch first and use unique branch identifiers.'),
-});
+    apartment_units: apartmentUnits,
+  })).min(1).max(10),
+}).refine(({ type_id, branches }) => type_id === 2
+  ? new Set(branches.map(branch => branch.branch_key)).size === branches.length
+  : validBranchKeys(branches), 'Use unique branch identifiers and include the main branch for a new business.');
 
 // -----------------------------------------------------------------
 // 4. Correction Request Payload Schemas
@@ -193,7 +203,7 @@ const RenewalBranchActivitySchema = z.object({
   activity_id: z.coerce.number().int().positive().optional(),
   name: z.string().trim().min(1).max(255).optional(),
   psic_code: optionalShortText(20),
-  gross_sales_prev_year: z.coerce.number().min(0).max(9999999999999.99).default(0),
+  gross_sales_prev_year: grossSalesDeclaration,
   capitalization: z.coerce.number().min(0).max(9999999999999.99).default(0),
   units: z.coerce.number().int().min(1).default(1),
   metric_count: z.coerce.number().int().positive().max(2147483647).optional().nullable(),
@@ -212,6 +222,7 @@ const RenewalBranchSchema = z.object({
   lessor_contact: optionalShortText(100),
   lessor_email: optionalShortText(255),
   stall_unit_numbers: stallSchema,
+  apartment_units: apartmentUnits,
   is_main: z.boolean().default(false),
   activities: z.array(RenewalBranchActivitySchema).min(1, 'Each renewed branch must declare at least one line of business.'),
 });

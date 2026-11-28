@@ -37,7 +37,8 @@ module.exports.AUDIT_ACTIONS = AUDIT_ACTIONS;
  * @param {object|null} [params.newValue]  - JSONB snapshot of the row AFTER the mutation.
  * @param {string|null} [params.ipAddress] - Client IP from getClientIp(req). Falls back to null.
  *
- * @returns {Promise<void>} Resolves when the log is written. Never throws.
+ * @param {boolean} [params.required=false] Propagate failures for actions that require a recorded audit.
+ * @returns {Promise<void>} Resolves when the log is written or tolerated.
  */
 const logAction = async ({
   userId,
@@ -47,11 +48,13 @@ const logAction = async ({
   oldValue  = null,
   newValue  = null,
   ipAddress = null,
+  required = false,
 }) => {
   // Guard: action must be a recognized constant.
   // This prevents arbitrary strings from polluting the audit trail.
   const validActions = Object.values(AUDIT_ACTIONS);
   if (!validActions.includes(action)) {
+    if (required) throw new Error('Invalid audit action.');
     // Log the programming error but do not throw — fail soft for audit.
     console.error(
       `[audit.service] ⚠️  Unknown action "${action}" passed to logAction(). ` +
@@ -62,6 +65,7 @@ const logAction = async ({
 
   // Guard: entityType and entityId are required for traceability.
   if (!entityType || !entityId) {
+    if (required) throw new Error('Audit entity is missing.');
     console.error(
       `[audit.service] ⚠️  logAction() called without entityType or entityId. ` +
       `Action: ${action}. Audit record will be skipped.`
@@ -84,11 +88,13 @@ const logAction = async ({
       });
 
     if (error) {
+      if (required) throw new Error('Unable to record audit event.');
       // Supabase returned an error (e.g., constraint violation, network issue).
       // Log it but do not propagate — see policy note above.
       console.error(`[audit.service] ❌ Failed to write audit log. Action: ${action}.`, error.message);
     }
   } catch (err) {
+    if (required) throw err;
     // Unexpected runtime error (e.g., supabaseAdmin is misconfigured).
     // Same soft-fail policy applies.
     console.error(`[audit.service] ❌ Unexpected error in logAction(). Action: ${action}.`, err.message);

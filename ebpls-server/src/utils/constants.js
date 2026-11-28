@@ -20,6 +20,7 @@ const ROLES = Object.freeze({
   BFB_OFFICER:       'BFB_Officer',
   AMILYAR_OFFICER:   'Amilyar_Officer',
   ADMIN:             'Admin',
+  SUPER_ADMIN:       'Super_Admin', // Reserved entry from migration 058.
 });
 
 // -----------------------------------------------------------------
@@ -39,6 +40,7 @@ const STATUSES = Object.freeze({
   PAID:                         'Paid',
   COMPLETED:                    'Completed',
   RETURNED:                     'Returned',
+  CANCELLED:                    'Cancelled',
 });
 
 // -----------------------------------------------------------------
@@ -94,7 +96,10 @@ const AUDIT_ACTIONS = Object.freeze({
   ACCOUNT_CREATED:            'ACCOUNT_CREATED',
   PASSWORD_RESET:             'PASSWORD_RESET',
   USER_ROLE_CHANGED:          'USER_ROLE_CHANGED',
+  USER_ACTIVATED:             'USER_ACTIVATED',
   USER_DEACTIVATED:           'USER_DEACTIVATED',
+  APPLICANT_RECORD_VIEWED:    'APPLICANT_RECORD_VIEWED',
+  APPLICANT_DOCUMENT_VIEWED:  'APPLICANT_DOCUMENT_VIEWED',
 
   // Application Lifecycle
   APPLICATION_DRAFT_SAVED:    'APPLICATION_DRAFT_SAVED',

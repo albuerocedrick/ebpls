@@ -15,6 +15,7 @@ const { ROLES }        = require('../utils/constants');
 
 // Controllers
 const applicationController = require('../controllers/application.controller');
+const { cancelApplication } = require('../controllers/cancellation.controller');
 
 // -----------------------------------------------------------------
 // 1. DRAFT ROUTES (Autosave functionality)
@@ -94,6 +95,8 @@ router.get(
   authenticate,
   applicationController.getStatus
 );
+
+router.post('/:app_no/cancel', authenticate, authorize(ROLES.APPLICANT), cancelApplication);
 
 router.get(
   '/:app_no/edit',

@@ -90,6 +90,7 @@ export const STATUSES = Object.freeze({
   PAYMENT_PROCESSING: 'PaymentProcessing',
   PAID:               'Paid',
   COMPLETED:          'Completed',
+  CANCELLED:          'Cancelled',
   // Retirement sub-flow
   RETIREMENT_PENDING:  'Retirement Pending',
   RETIREMENT_ASSESSED: 'Retirement Assessed',
@@ -220,6 +221,7 @@ export const API_ENDPOINTS = Object.freeze({
   RETIREMENT_DETAIL: (id) => `/api/retirement/${id}`,
   // Documents
   DOCUMENTS_PERMIT: (appNo) => `/api/documents/permit/${appNo}`,
+  DOCUMENTS_APPLICATION_PREVIEW: '/api/documents/application-preview',
   DOCUMENTS_ERESIBO: (transactionId) => `/api/documents/eresibo/${transactionId}`,
   DOCUMENTS_TOP: (appNo) => `/api/documents/top/${appNo}`,
   DOCUMENTS_BARANGAY: (id) => `/api/documents/barangay-clearance/${id}`,
@@ -229,6 +231,8 @@ export const API_ENDPOINTS = Object.freeze({
   // Admin
   ADMIN_HEALTH: '/api/admin/health',
   ADMIN_APPLICATIONS: '/api/admin/applications',
+  ADMIN_APPLICANT_RECORD: appNo => `/api/admin/applications/${encodeURIComponent(appNo)}/applicant`,
+  ADMIN_APPLICANT_DOCUMENT: (appNo, documentId) => `/api/admin/applications/${encodeURIComponent(appNo)}/applicant/documents/${encodeURIComponent(documentId)}`,
   ADMIN_EMAIL_LOGS: '/api/admin/email-logs',
   ADMIN_AUDIT_LOGS: '/api/admin/audit-logs',
   ADMIN_REPORT_JIL: '/api/admin/reports/joint-inspection-list',

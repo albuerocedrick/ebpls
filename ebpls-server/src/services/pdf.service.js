@@ -93,12 +93,13 @@ const wrapText = (text, maxChars = 72) => {
   return lines;
 };
 
-const formatDate = (dateStr) => {
+const formatDate = (dateStr, timeZone) => {
   if (!dateStr) return '—';
   return new Date(dateStr).toLocaleDateString('en-PH', {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
+    timeZone,
   });
 };
 
@@ -141,7 +142,7 @@ const drawField = (page, font, boldFont, label, value, x, y, labelWidth = 140) =
  * @param {object} data - { permitNo, applicationNo, businessName, tradeName, ownerName, address, activities, issuedAt, expiresAt, issuedBy }
  * @returns {Promise<Buffer>}
  */
-const generatePermitPDF = async (data) => {
+const generateLegacyPermitPDF = async (data) => {
   const pdfDoc = await PDFDocument.create();
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -208,6 +209,139 @@ const generatePermitPDF = async (data) => {
   const pdfBytes = await pdfDoc.save();
   return Buffer.from(pdfBytes);
 };
+
+function permitLines(value, font, size, maxWidth) {
+  const supported = new Set(font.getCharacterSet());
+  const text = Array.from(String(value || '—').normalize('NFC'), character =>
+    /\s/.test(character) ? ' ' : supported.has(character.codePointAt(0)) ? character : '?'
+  ).join('');
+  const lines = [];
+  let line = '';
+  for (const word of text.split(/ +/).filter(Boolean)) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (font.widthOfTextAtSize(candidate, size) <= maxWidth) {
+      line = candidate;
+      continue;
+    }
+    if (line) lines.push(line);
+    line = '';
+    for (const character of word) {
+      if (font.widthOfTextAtSize(line + character, size) > maxWidth) {
+        lines.push(line);
+        line = '';
+      }
+      line += character;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+async function generatePermitPDF(data) {
+  if (data.layoutVersion === 1) return generateLegacyPermitPDF(data);
+
+  const pdf = await PDFDocument.create();
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const navy = rgb(0.08, 0.16, 0.27);
+  const paperWidth = 612;
+  const paperHeight = 792;
+  const left = 51;
+  const contentWidth = paperWidth - left * 2;
+  const displayNotice = 'This permit is non-transferable and must be displayed conspicuously at the place of business.';
+  let page;
+  let y;
+
+  function draw(text, x, at, size, font = regular, color = COLORS.black) {
+    page.drawText(text, { x, y: at, size, font, color });
+  }
+
+  function centered(text, at, size, font = regular, color = COLORS.black) {
+    draw(text, (paperWidth - font.widthOfTextAtSize(text, size)) / 2, at, size, font, color);
+  }
+
+  function divider(at, x = left, width = contentWidth) {
+    page.drawLine({ start: { x, y: at }, end: { x: x + width, y: at }, color: COLORS.lightGray, thickness: 0.6 });
+  }
+
+  function addPage(continued = false) {
+    page = pdf.addPage([paperWidth, paperHeight]);
+    page.drawRectangle({ x: 37, y: 33, width: 538, height: 726, borderWidth: 0.75, borderColor: navy });
+    drawMunicipalityHeader(page, regular, bold, 735);
+    centered(continued ? 'BUSINESS PERMIT CONTINUED' : 'BUSINESS PERMIT', 660, continued ? 17 : 26, bold, navy);
+    divider(644);
+    y = 626;
+  }
+
+  function writeLines(value, size = 11, font = regular, x = left, color = COLORS.black) {
+    for (const line of permitLines(value, font, size, paperWidth - left - x)) {
+      if (y < 140) addPage(true);
+      draw(line, x, y, size, font, color);
+      y -= size + 5;
+    }
+  }
+
+  function field(label, value) {
+    if (y < 158) addPage(true);
+    draw(label, left, y, 8, bold, COLORS.gray);
+    y -= 15;
+    writeLines(value);
+    y -= 7;
+  }
+
+  addPage();
+  page.drawRectangle({ x: left, y: 567, width: contentWidth, height: 66, color: rgb(0.94, 0.96, 0.98) });
+  for (const [label, value, x, size] of [
+    ['PERMIT NUMBER', data.permitNo, left + 14, 15],
+    ['DATE ISSUED', formatDate(data.issuedAt, 'Asia/Manila'), 330, 11],
+    ['VALID UNTIL', formatDate(data.expiresAt, 'Asia/Manila'), 455, 11],
+  ]) {
+    draw(label, x, 613, 8, bold, navy);
+    const width = label === 'PERMIT NUMBER' ? 249 : 112;
+    for (const [index, line] of permitLines(value, bold, size, width).entries()) {
+      draw(line, x, 593 - index * (size + 3), size, bold, navy);
+    }
+  }
+
+  y = 543;
+  draw('REGISTERED BUSINESS', left, y, 8, bold, COLORS.gray);
+  y -= 24;
+  writeLines(data.businessName, 21, bold, left, navy);
+  if (data.tradeName) {
+    y -= 4;
+    field('TRADE NAME', data.tradeName);
+  }
+  y -= 8;
+  field('OWNER', data.ownerName);
+  field('BUSINESS ADDRESS', data.address);
+  if (y < 174) addPage(true);
+  divider(y);
+  y -= 22;
+  draw('AUTHORIZED LINES OF BUSINESS', left, y, 9, bold, navy);
+  y -= 19;
+  const activities = data.activities?.length ? data.activities : ['General Business'];
+  for (const activity of activities) writeLines(`•  ${activity}`, 10, regular, left + 7);
+
+  const pages = pdf.getPages();
+  pages.forEach((permitPage, index) => {
+    page = permitPage;
+    divider(111);
+    for (const [lineIndex, line] of permitLines(data.issuedBy || 'Municipal Mayor', bold, 10, 280).entries()) {
+      draw(line, left, 92 - lineIndex * 12, 10, bold, navy);
+    }
+    draw('Authorized signatory · Municipal Mayor', left, 70, 8, regular, COLORS.gray);
+    const reference = permitLines(data.applicationNo, regular, 8, 212).join(' ');
+    const footerReference = `Application ${reference}`;
+    draw(footerReference, paperWidth - left - regular.widthOfTextAtSize(footerReference, 8), 91, 8, regular, COLORS.gray);
+    if (pages.length > 1) {
+      const pageNumber = `Page ${index + 1} of ${pages.length}`;
+      draw(pageNumber, paperWidth - left - regular.widthOfTextAtSize(pageNumber, 8), 72, 8, regular, COLORS.gray);
+    }
+    draw(displayNotice, left, 48, 7, regular, COLORS.gray);
+  });
+
+  return Buffer.from(await pdf.save());
+}
 
 // -----------------------------------------------------------------
 // E-RESIBO (OFFICIAL RECEIPT) PDF
@@ -358,6 +492,19 @@ const generateTOPPDF = async (data) => {
       page.drawText(item.name || `Fee #${item.fee_type_id}`, { x: leftMargin, y, size: 9, font, color: COLORS.black });
       page.drawText(formatCurrency(item.amount), { x: 420, y, size: 9, font, color: COLORS.black });
       y -= 14;
+      let computation = item.name === 'Business Tax' ? item.computation : '';
+      if (item.name === 'Barangay Clearance (Apartment Doors)') {
+        const countsByRate = new Map();
+        for (const { door_count, rate_per_door, collect_with_permit } of data.apartmentClearances || []) {
+          if (collect_with_permit) countsByRate.set(rate_per_door, (countsByRate.get(rate_per_door) || 0) + door_count);
+        }
+        computation = [...countsByRate].map(([rate, count]) => `${count} door(s) × ${formatCurrency(rate)}`).join(' + ');
+      }
+      if (computation) {
+        if (font.widthOfTextAtSize(computation, 7) > 350) computation = 'See the application fee breakdown for the full computation.';
+        page.drawText(computation, { x: leftMargin + 8, y, size: 7, font, color: COLORS.darkGray });
+        y -= 11;
+      }
     }
   }
 

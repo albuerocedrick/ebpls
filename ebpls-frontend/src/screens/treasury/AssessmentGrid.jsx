@@ -120,7 +120,8 @@ export default function AssessmentGrid() {
   if (loading) return <div className="flex h-64 items-center justify-center gap-3 text-sm text-zinc-500"><Loader2 className="animate-spin" size={22} />Loading Tax Order of Payment…</div>;
   const status = assessment?.applications?.status;
   const context = assessment?.calculation_context;
-  const canExempt = status === STATUSES.ASSESSED && context?.version === 3;
+  const hasAutomaticAssessment = context?.version >= 3;
+  const canExempt = status === STATUSES.ASSESSED && hasAutomaticAssessment;
   const canEditPenalty = status === STATUSES.ASSESSED || status === STATUSES.FOR_PAYMENT;
   const penaltyAmount = Number(assessment?.penalty_amount || 0);
   const items = assessment?.assessment_line_items || [];
@@ -151,6 +152,12 @@ export default function AssessmentGrid() {
             <p className="mt-1">Declared capital: {currency(context.total_capital)} · Recommended floor: {currency(context.zone.min_capital_floor)}</p>
           </>}
           {context.warnings?.map((warning, index) => <p key={index} className="mt-2 flex gap-2 text-xs text-amber-800"><AlertCircle size={14} className="shrink-0" />{warning}</p>)}
+          {context.apartment_clearances?.filter(clearance => !clearance.collect_with_permit).map(clearance => (
+            <p key={clearance.branch_id} className="mt-2 text-xs">
+              {clearance.branch_name} · {clearance.door_count} apartment door(s)
+              {clearance.subtotal != null && ` × ${currency(clearance.rate_per_door)} = ${currency(clearance.subtotal)}, payable to the barangay`}
+            </p>
+          ))}
         </section>}
         <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white">
           <table className="w-full min-w-[520px] text-left text-sm">
@@ -220,7 +227,7 @@ export default function AssessmentGrid() {
             </div>
           </section>
         )}
-        {context?.version === 3 && <section className="space-y-4 rounded-lg border border-zinc-200 bg-white p-5">
+        {hasAutomaticAssessment && <section className="space-y-4 rounded-lg border border-zinc-200 bg-white p-5">
           <h2 className="flex items-center gap-2 text-base font-medium text-zinc-900"><ShieldCheck size={18} />BMBE Business Tax exemption</h2>
           <p className="text-sm leading-relaxed text-zinc-600">Apply only after verifying the DTI BMBE certificate and the LGU authority for local Business Tax relief. Other fees remain payable. Changes are audited and must be made before finalizing the bill.</p>
           {assessment.bmbe_exempt && <p className="text-sm text-emerald-700">Exemption applied · Authority: {assessment.bmbe_authority_reference}</p>}

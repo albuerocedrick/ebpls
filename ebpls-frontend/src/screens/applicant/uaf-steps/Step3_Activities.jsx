@@ -3,7 +3,8 @@ import { Plus, Search, Trash2 } from 'lucide-react';
 import apiClient from '../../../utils/apiClient';
 import { API_ENDPOINTS } from '../../../utils/constants';
 import useApplicationStore from '../../../store/applicationStore';
-import { getFormBranches } from '../../../utils/uafForm';
+import { getFormBranches, isApartmentActivity } from '../../../utils/uafForm';
+import ApartmentUnitsInput from '../../../components/applicant/ApartmentUnitsInput';
 
 const control = 'mt-1 block w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm';
 const emptyActivity = () => ({ name: '', psic_code: '', capital_investment: '', gross_sales_prev_year: '', units: 1, metric_count: '' });
@@ -126,6 +127,9 @@ export default function Step3_Activities() {
         <button type="button" disabled={activities.length >= 50} className="inline-flex items-center gap-2 rounded-md border border-zinc-300 px-3 py-2 text-sm disabled:opacity-50" onClick={() => changeBranch(branch_key, { lineOfBusinesses: [...activities, emptyActivity()] })}>
           <Plus size={15} /> Add line of business
         </button>
+        {activities.some(activity => isApartmentActivity(activity.name)) && (
+          <ApartmentUnitsInput units={branch.apartment_units || []} onChange={apartment_units => changeBranch(branch_key, { apartment_units })} />
+        )}
         <div className="space-y-2 border-t border-zinc-200 pt-3">
           <p className="text-sm font-medium">Covered units / stalls</p>
           {stalls.map((stall, index) => <div key={index} className="flex items-center gap-2">

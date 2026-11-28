@@ -10,6 +10,7 @@
 const { supabaseAdmin } = require('../config/supabase');
 const { logAction, AUDIT_ACTIONS } = require('../services/audit.service');
 const pdfService = require('../services/pdf.service');
+const { generatePresignedDownloadUrl } = require('../services/storage.service');
 const { createError } = require('../middlewares/error.middleware');
 const { ERROR_CODES, ROLES, STATUSES } = require('../utils/constants');
 
@@ -22,6 +23,24 @@ const { issueBusinessPermit } = require('../services/permit.service');
 // -----------------------------------------------------------------
 // HANDLERS
 // -----------------------------------------------------------------
+
+async function getApplicationDocumentPreview(req, res, next) {
+  try {
+    const { taxpayerId } = req.user;
+    const { filePath } = req.body || {};
+    if (typeof filePath !== 'string' || filePath.length > 500) {
+      throw createError('Provide a valid uploaded file.', 400, ERROR_CODES.VALIDATION_ERROR);
+    }
+    const [owner, name, ...extra] = filePath.split('/');
+    if (!taxpayerId || owner !== taxpayerId || extra.length || !name
+      || !/^[a-z0-9_.-]+\.(pdf|jpe?g|png)$/i.test(name) || name.includes('..')) {
+      throw createError('You do not have access to this file.', 403, ERROR_CODES.FORBIDDEN);
+    }
+    const url = await generatePresignedDownloadUrl(filePath, 300);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ success: true, data: { url } });
+  } catch (error) { return next(error); }
+}
 
 async function getApplicationFormPDF(req, res, next) {
   try {
@@ -133,6 +152,7 @@ const getPermitPDF = async (req, res, next) => {
       activities: activityNames,
       issuedAt: permit.issued_at,
       expiresAt: permit.expires_at,
+      layoutVersion: permit.layout_version ?? 1,
       issuedBy: 'Hon. Municipal Mayor',
     });
 
@@ -290,12 +310,12 @@ const getTOPPDF = async (req, res, next) => {
       throw createError('TOP not available. Assessment has not been completed.', 403, ERROR_CODES.FORBIDDEN);
     }
 
-    // 2. Fetch assessment + line items
+    // 2. Fetch the saved assessment, including the calculation used on the bill.
     const { data: assessment } = await supabaseAdmin
       .from('assessments')
       .select(`
-        id, total_amount, penalty_amount, penalty_reason, created_at,
-        assessment_line_items ( fee_type_id, amount, fee_types ( name ) )
+        id, total_amount, penalty_amount, penalty_reason, created_at, calculation_context,
+        assessment_line_items ( fee_type_id, amount, computation, fee_types ( name ) )
       `)
       .eq('application_no', app_no)
       .single();
@@ -313,6 +333,7 @@ const getTOPPDF = async (req, res, next) => {
     const lineItems = assessment.assessment_line_items?.map((item) => ({
       name: item.fee_types?.name || `Fee #${item.fee_type_id}`,
       amount: item.amount,
+      computation: item.computation,
     })) || [];
 
     // 3. Generate PDF
@@ -322,6 +343,7 @@ const getTOPPDF = async (req, res, next) => {
       ownerName,
       assessedAt: assessment.created_at,
       lineItems,
+      apartmentClearances: assessment.calculation_context?.apartment_clearances,
       penaltyAmount: Number(assessment.penalty_amount || 0),
       penaltyReason: assessment.penalty_reason || null,
       totalAmount: assessment.total_amount,
@@ -422,4 +444,5 @@ module.exports = {
   getTOPPDF,
   getBarangayClearancePDF,
   getApplicationFormPDF,
+  getApplicationDocumentPreview,
 };

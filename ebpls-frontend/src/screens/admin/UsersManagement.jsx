@@ -184,7 +184,8 @@ const UsersManagement = () => {
                 users.map((user) => {
                   const isProcessing = updatingId === user.user_id;
                   const isAdmin = user.role_name === ROLES.ADMIN;
-                  const isMe = user.user_id === currentUser?.userId;
+                  const isMe = user.user_id === currentUserId;
+                  const canEdit = !isProcessing && !isMe;
                   
                   return (
                     <tr 
@@ -217,7 +218,7 @@ const UsersManagement = () => {
                       </td>
                       <td className="px-6 py-4">
                         <Select
-                          disabled={isProcessing || isMe}
+                          disabled={!canEdit}
                           value={user.role_id}
                           onChange={(e) => changeUserRole(user.user_id, e.target.value)}
                           fullWidth={false}
@@ -237,7 +238,7 @@ const UsersManagement = () => {
                       <td className="px-6 py-4 text-right">
                         <button
                           onClick={() => toggleUserStatus(user.user_id, user.is_active)}
-                          disabled={isProcessing || isMe}
+                          disabled={!canEdit}
                           className={`flex items-center gap-1.5 justify-center ml-auto px-4 py-2 rounded-2xl text-xs font-medium transition-all ${isProcessing || isMe ? 'opacity-50 cursor-not-allowed' : ''} ${user.is_active ? 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 hover:border-gray-300' : 'bg-gray-900 text-white hover:bg-gray-800'}`}
                         >
                           {isProcessing ? <Loader2 size={14} className="animate-spin" /> : <Power size={14} />}

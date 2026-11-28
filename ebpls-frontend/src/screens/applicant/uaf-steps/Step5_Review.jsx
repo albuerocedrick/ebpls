@@ -1,10 +1,19 @@
 import useApplicationStore from '../../../store/applicationStore';
 import { documentFiles, getFormBranches, requirementKey } from '../../../utils/uafForm';
+import DocumentPreviewButton from '../../../components/shared/DocumentPreviewButton';
+import apiClient from '../../../utils/apiClient';
+import { API_ENDPOINTS } from '../../../utils/constants';
 
 const applicationTypes = { 1: 'New', 2: 'Renewal', 3: 'Additional Line of Business' };
 const currency = value => Number(value || 0).toLocaleString('en-PH', { style: 'currency', currency: 'PHP' });
 
-export default function Step5_Review({ requirements, loading }) {
+async function getPreviewUrl(file) {
+  if (file.url?.startsWith('blob:')) return file.url;
+  const result = await apiClient.post(API_ENDPOINTS.DOCUMENTS_APPLICATION_PREVIEW, { filePath: file.file_path });
+  return result.data.url;
+}
+
+export default function Step5_Review({ requirements, loading, onEditDocuments }) {
   const form = useApplicationStore(state => state.formData);
   const update = useApplicationStore(state => state.setFormField);
   const branches = getFormBranches(form);
@@ -35,13 +44,26 @@ export default function Step5_Review({ requirements, loading }) {
       </ul>
     </section>)}
     <section className="space-y-2 rounded-lg border border-zinc-200 p-4">
-      <h3 className="text-sm font-semibold">Uploaded documents</h3>
-      {loading ? <p className="text-sm">Loading requirements…</p> : <ul className="space-y-1 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">Uploaded documents</h3>
+        <button type="button" onClick={onEditDocuments} className="text-xs font-medium text-zinc-700 underline">Edit documents in Step 4</button>
+      </div>
+      {loading ? <p className="text-sm">Loading requirements…</p> : <ul className="divide-y divide-zinc-100 text-sm">
         {requirements.map(requirement => {
           const branch = branches.find(item => item.branch_key === requirement.branch_key);
           const files = documentFiles(form.step4.documents, requirement);
-          return <li key={requirementKey(requirement)}>
-            {requirement.name}{branch ? ` · ${branch.branch_name}` : ''} <span className="text-zinc-600">· {files.length ? files.map(file => file.file_name || 'Uploaded').join(', ') : 'Missing'}</span>
+          return <li key={requirementKey(requirement)} className="space-y-1.5 py-2">
+            <p className="font-medium">{requirement.name}{branch ? ` · ${branch.branch_name}` : ''}
+              {requirement.unit_identifier ? ` · Unit ${requirement.unit_identifier}` : ''}</p>
+            {files.length ? <ul className="space-y-1.5">
+              {files.map(file => {
+                const name = file.file_name || file.file_path.split('/').at(-1) || 'Uploaded file';
+                return <li key={file.file_path} className="flex items-center justify-between gap-3 rounded bg-zinc-50 px-2.5 py-1.5">
+                  <span className="min-w-0 break-all text-zinc-600">{name}</span>
+                  <DocumentPreviewButton name={name} image={/\.(jpe?g|png)$/i.test(file.file_path)} getUrl={() => getPreviewUrl(file)} />
+                </li>;
+              })}
+            </ul> : <p className="text-zinc-600">Missing</p>}
           </li>;
         })}
       </ul>}

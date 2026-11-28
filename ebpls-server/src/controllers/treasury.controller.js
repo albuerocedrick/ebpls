@@ -51,7 +51,7 @@ const finalizeAssessment = async (req, res, next) => {
 
     const { data: topAssessment } = await supabaseAdmin
       .from('assessments')
-      .select('id, total_amount, penalty_amount, penalty_reason, created_at, assessment_line_items ( fee_type_id, amount, fee_types ( name ) )')
+      .select('id, total_amount, penalty_amount, penalty_reason, created_at, calculation_context, assessment_line_items ( fee_type_id, amount, computation, fee_types ( name ) )')
       .eq('application_no', app_no)
       .single();
 
@@ -63,6 +63,7 @@ const finalizeAssessment = async (req, res, next) => {
       const lineItems  = topAssessment.assessment_line_items?.map((item) => ({
         name:   item.fee_types?.name || `Fee #${item.fee_type_id}`,
         amount: item.amount,
+        computation: item.computation,
       })) || [];
 
       const topBuffer = await pdfService.generateTOPPDF({
@@ -71,6 +72,7 @@ const finalizeAssessment = async (req, res, next) => {
         ownerName,
         assessedAt:    topAssessment.created_at,
         lineItems,
+        apartmentClearances: topAssessment.calculation_context?.apartment_clearances,
         penaltyAmount: Number(topAssessment.penalty_amount || 0),
         penaltyReason: topAssessment.penalty_reason || null,
         totalAmount:   topAssessment.total_amount,

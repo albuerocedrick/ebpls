@@ -1,8 +1,9 @@
 const { supabaseAdmin } = require('../config/supabase');
-const { resolveApplicableRequirements, resolveBranchRequirements } = require('./requirement.service');
+const { resolveApplicableRequirements, resolveBranchRequirements, expandApartmentClearance } = require('./requirement.service');
 const { createError } = require('../middlewares/error.middleware');
+const { STATUSES } = require('../utils/constants');
 
-const requirementKey = ({ requirement_id, branch_key }) => `${branch_key ?? ''}:${requirement_id}`;
+const requirementKey = ({ requirement_id, branch_key, unit_identifier }) => `${branch_key ?? ''}:${requirement_id}:${unit_identifier?.toLowerCase() ?? ''}`;
 const retiredActivity = name => name.trim().toLowerCase() === 'other services';
 
 async function saveApplication(taxpayerId, payload) {
@@ -23,9 +24,13 @@ async function submitApplicantApplication(taxpayerId, payload) {
   if (payload.type_id === 1) {
     let query = supabaseAdmin
       .from('businesses')
-      .select('business_id, bin, business_name, dti_sec_cda_reg_no')
+      .select('business_id, bin, business_name, applications!inner(application_no,status)')
       .eq('taxpayer_id', taxpayerId)
       .eq('is_retired', false);
+    if (typeof query.neq === 'function') {
+      query = query.neq('applications.status', STATUSES.CANCELLED);
+      if (payload.application_no) query = query.neq('applications.application_no', payload.application_no);
+    }
 
     if (typeof query.ilike === 'function') {
       if (payload.dti_sec_cda_reg_no && payload.dti_sec_cda_reg_no.trim() !== '') {
@@ -71,11 +76,12 @@ async function submitApplicantApplication(taxpayerId, payload) {
   if (barangayError) throw createError('Unable to load the selected barangay.', 500);
   if (!barangay) throw createError('Select an active Liliw barangay.', 400);
 
-  const requirements = await resolveApplicableRequirements({
+  const activityNames = payload.activities.map(a => a.name);
+  const requirements = expandApartmentClearance(await resolveApplicableRequirements({
     application_type_id: payload.type_id, org_type_id: payload.org_type_id,
-    activity_names: payload.activities.map(a => a.name), tenancy_type: payload.tenancy_type,
+    activity_names: activityNames, tenancy_type: payload.tenancy_type,
     is_renting: payload.tenancy_type === 'Rented',
-  });
+  }), activityNames, payload.apartment_units);
   if (!requirements.some(r => r.name === 'Barangay Business Clearance')) {
     throw createError('Barangay Business Clearance is not configured. Please contact the administrator.', 500);
   }
@@ -102,7 +108,7 @@ async function submitRenewalApplication(taxpayerId, payload) {
   const branches = [];
   for (const branch of payload.branches) {
     const activities = await resolveActivities(branch.activities, resolvedActivities);
-    branches.push({ ...branch, activities });
+    branches.push({ ...branch, branch_key: branch.branch_key || branch.branch_id || 'main', activities });
   }
 
   const requirements = await resolveBranchRequirements({
@@ -111,6 +117,7 @@ async function submitRenewalApplication(taxpayerId, payload) {
     branches: branches.map(branch => ({
       branch_key: branch.branch_key || branch.branch_id || 'main',
       tenancy_type: branch.tenancy_type,
+      apartment_units: branch.apartment_units,
       activity_names: branch.activities.map(activity => activity.name),
     })),
   });
@@ -203,14 +210,18 @@ async function submitAddressAmendment(taxpayerId, payload) {
 }
 
 async function validateDocuments(taxpayerId, submitted, requirements) {
-  const applicableIds = new Set(requirements.map(r => requirementKey({ ...r, requirement_id: r.id })));
-  const documents = submitted.filter(d => applicableIds.has(requirementKey(d)));
+  const applicable = new Map(requirements.map(r => [requirementKey({ ...r, requirement_id: r.id }), r]));
+  const documents = submitted.flatMap(document => {
+    const requirement = applicable.get(requirementKey(document));
+    return requirement ? [{ ...document, unit_identifier: requirement.unit_identifier }] : [];
+  });
   for (const requirement of requirements) {
     const key = requirementKey({ ...requirement, requirement_id: requirement.id });
     const files = documents.filter(d => requirementKey(d) === key);
     const minimum = requirement.name === 'Valid Government ID' ? 2 : 1;
     if (files.length < minimum || files.length > requirement.max_files) {
-      throw createError(`Please upload ${minimum === 2 ? 'both sides of ' : ''}${requirement.name} (maximum ${requirement.max_files} files).`, 400);
+      const unit = requirement.unit_identifier ? ` for door ${requirement.unit_identifier}` : '';
+      throw createError(`Please upload ${minimum === 2 ? 'both sides of ' : ''}${requirement.name}${unit} (maximum ${requirement.max_files} files).`, 400);
     }
   }
   const paths = new Set();

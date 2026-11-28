@@ -56,6 +56,8 @@ app.use(morgan("dev"));
 // -----------------------------------------------------------------
 // 2. GLOBAL BODY PARSERS
 // -----------------------------------------------------------------
+// Door-specific clearance lists can contain more file references than the default JSON limit.
+app.post(['/api/applications/uaf', '/api/applications/renew', '/api/applications/drafts'], express.json({ limit: '512kb' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

@@ -684,6 +684,9 @@ const SplitScreenVerifier = () => {
                       </object>
                     )}
 
+                    {docViewerUrls.length === 1 && selectedDoc?.fileBranchNames?.[docViewerIndex] && (
+                      <p className="mt-2 px-2 text-center text-xs text-zinc-600">{selectedDoc.fileBranchNames[docViewerIndex]}</p>
+                    )}
                     {docViewerUrls.length > 1 && (
                       <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-zinc-900/90 text-white px-3 py-1.5 rounded-full flex items-center gap-3 backdrop-blur-sm z-10 text-sm">
                         <button

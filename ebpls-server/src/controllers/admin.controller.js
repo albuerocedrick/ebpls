@@ -6,10 +6,11 @@
 const { z } = require('zod');
 const { supabaseAdmin } = require('../config/supabase');
 const { createError } = require('../middlewares/error.middleware');
-const { ERROR_CODES, STATUSES } = require('../utils/constants');
+const { ERROR_CODES, ROLES, STATUSES } = require('../utils/constants');
 const pdfService = require('../services/pdf.service');
 const { logAction, AUDIT_ACTIONS } = require('../services/audit.service');
 const { parseZoningMasterData } = require('../utils/zoning.schemas');
+const { parseAssessmentConfig } = require('../utils/assessment-config.schemas');
 
 let cachedHealthData = null;
 let lastFetchTime = 0;
@@ -86,7 +87,7 @@ const getEmailLogs = async (req, res, next) => {
 
     let queryBuilder = supabaseAdmin
       .from('email_notifications')
-      .select('id, application_no, trigger_event, recipient_email, recipient_name, subject, status, error_message, retry_count, sent_at, created_at, payload', { count: 'exact' });
+      .select('id, application_no, trigger_event, recipient_email, recipient_name, subject, status, error_message, retry_count, sent_at, created_at', { count: 'exact' });
 
     if (status) {
       queryBuilder = queryBuilder.eq('status', status);
@@ -166,7 +167,8 @@ const getAllApplications = async (req, res, next) => {
       'PaymentVerificationPending',
       'PaymentProcessing',
       'Paid',
-      'Completed'
+      'Completed',
+      'Cancelled'
     ];
 
     if (status) {
@@ -310,6 +312,29 @@ const updateUserStatusSchema = z.object({
   isActive: z.boolean({ required_error: 'isActive flag is required.' }),
 });
 
+const userIdSchema = z.string().uuid();
+const userManagementErrors = {
+  '42501': [403, ERROR_CODES.FORBIDDEN],
+  '22023': [400, ERROR_CODES.VALIDATION_ERROR],
+  P0002: [404, ERROR_CODES.NOT_FOUND],
+};
+
+async function changeManagedUser(req, changes) {
+  const { data, error } = await supabaseAdmin.rpc('update_managed_user', {
+    p_actor: req.user.userId,
+    p_target: userIdSchema.parse(req.params.id),
+    p_role_id: null,
+    p_is_active: null,
+    ...changes,
+  });
+  if (error) {
+    const response = userManagementErrors[error.code];
+    if (response) throw createError(error.message, ...response);
+    throw createError('Unable to update this user account.', 500);
+  }
+  return data;
+}
+
 /**
  * PATCH /api/admin/users/:id/status
  * @desc Deactivate/activate a user account.
@@ -317,34 +342,8 @@ const updateUserStatusSchema = z.object({
  */
 const updateUserStatus = async (req, res, next) => {
   try {
-    const { id } = req.params;
     const { isActive } = updateUserStatusSchema.parse(req.body);
-
-    // Prevent Admins from deactivating themselves
-    if (id === req.user.userId && !isActive) {
-      return next(createError('You cannot deactivate your own administrator account.', 400));
-    }
-
-    const { data, error } = await supabaseAdmin
-      .from('users')
-      .update({ is_active: isActive })
-      .eq('user_id', id)
-      .select('user_id, email, is_active')
-      .single();
-
-    if (error) {
-      console.error('[updateUserStatus] Failed to update status:', error.message);
-      return next(createError('Failed to update user status.', 500));
-    }
-
-    // 4. Audit Log
-    await logAction({
-      userId: req.user.userId,
-      action: AUDIT_ACTIONS.USER_DEACTIVATED,
-      entityType: 'users',
-      entityId: id,
-      newValue: { is_active: isActive }
-    });
+    const data = await changeManagedUser(req, { p_is_active: isActive });
 
     res.status(200).json({
       success: true,
@@ -364,7 +363,8 @@ const getAssignableRoles = async (_req, res, next) => {
   try {
     const { data, error } = await supabaseAdmin.from('roles').select('role_id,role_name').order('role_id');
     if (error) throw createError('Unable to load roles.', 500);
-    res.json({ success: true, data });
+    const roles = data.filter(role => role.role_name !== ROLES.SUPER_ADMIN);
+    res.json({ success: true, data: roles });
   } catch (error) { next(error); }
 };
 
@@ -375,63 +375,27 @@ const getAssignableRoles = async (_req, res, next) => {
  */
 const updateUserRole = async (req, res, next) => {
   try {
-    const { id } = req.params;
     const { roleId } = updateUserRoleSchema.parse(req.body);
-
-    // Prevent Admins from changing their own role to something else
-    if (id === req.user.userId) {
-      return next(createError('You cannot change your own administrator role.', 400));
-    }
-    const { data: role, error: roleError } = await supabaseAdmin.from('roles').select('role_id').eq('role_id', roleId).maybeSingle();
-    if (roleError) throw createError('Unable to validate the role.', 500);
-    if (!role) throw createError('Invalid role ID.', 400);
-
-    const { data, error } = await supabaseAdmin
-      .from('users')
-      .update({ role_id: roleId })
-      .eq('user_id', id)
-      .select(`
-        user_id,
-        email,
-        role_id,
-        roles (
-          role_name
-        )
-      `)
-      .single();
-
-    if (error) {
-      console.error('[updateUserRole] Failed to update role:', error.message);
-      return next(createError('Failed to update user role.', 500));
-    }
-
-    // 4. Audit Log
-    await logAction({
-      userId: req.user.userId,
-      action: AUDIT_ACTIONS.USER_ROLE_CHANGED,
-      entityType: 'users',
-      entityId: id,
-      newValue: { role_id: roleId, role_name: data.roles?.role_name }
-    });
+    const data = await changeManagedUser(req, { p_role_id: roleId });
 
     res.status(200).json({
       success: true,
-      message: `User role successfully updated to ${data.roles?.role_name || roleId}.`,
-      data: {
-        user_id: data.user_id,
-        email: data.email,
-        role_id: data.role_id,
-        role_name: data.roles?.role_name
-      }
+      message: `User role successfully updated to ${data.role_name || roleId}.`,
+      data
     });
   } catch (err) {
     next(err);
   }
 };
 
-const ALLOWED_MASTER_TABLES = ['fee_types', 'requirement_types', 'requirement_conditions', 'clearance_types', 'barangays', 'location_zones', 'business_activities', 'organization_types', 'system_settings'];
+const ALLOWED_MASTER_TABLES = ['fee_types', 'business_tax_schedules', 'barangay_door_rates', 'requirement_types', 'requirement_conditions', 'clearance_types', 'barangays', 'location_zones', 'business_activities', 'organization_types', 'system_settings'];
 
 const masterDataError = (table, error) => {
+  if (['business_tax_schedules', 'barangay_door_rates'].includes(table)) {
+    if (error.code === '23505') return createError('A rate with this effective date already exists for this schedule.', 409);
+    if (error.code === '23503') return createError('Select an existing barangay.', 400);
+    if (['23514', '23502'].includes(error.code)) return createError('Review the rate, effective date, and applicable basis. Exempt new businesses use a rate of zero.', 400);
+  }
   if (['barangays', 'location_zones'].includes(table)) {
     if (error.code === '23505') return createError('A record with that name already exists.', 409);
     if (['23503', '23001'].includes(error.code)) return createError('Select an existing zone. Referenced zones cannot be deleted.', 400);
@@ -460,6 +424,8 @@ const PROTECTED_NAMES = [
   'Sketch of Location',
   "Mayor's Permit Fee",
   'Fire Safety Inspection Fee',
+  'Business Tax',
+  'Barangay Clearance (Apartment Doors)',
   'MAYOR_NAME',
   'BPLO_CHIEF_NAME',
   'TREASURER_NAME',
@@ -499,7 +465,7 @@ const createMasterData = async (req, res, next) => {
     if (!ALLOWED_MASTER_TABLES.includes(table)) {
       return next(createError(`Invalid master data table: ${table}`, 400));
     }
-    const payload = parseZoningMasterData(table, req.body);
+    const payload = parseAssessmentConfig(table, parseZoningMasterData(table, req.body));
     await validateBarangayZone(table, payload);
     const { data, error } = await supabaseAdmin.from(table).insert([payload]).select().single();
     if (error) throw masterDataError(table, error);
@@ -531,7 +497,7 @@ const updateMasterData = async (req, res, next) => {
       return next(createError(`Invalid master data table: ${table}`, 400));
     }
 
-    const payload = parseZoningMasterData(table, req.body, true);
+    const payload = parseAssessmentConfig(table, parseZoningMasterData(table, req.body, true), true);
 
     // Protection check for core lookup values
     const idColumn = table === 'system_settings' ? 'key' : 'name';

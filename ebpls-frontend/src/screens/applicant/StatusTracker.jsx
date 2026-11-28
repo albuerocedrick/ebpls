@@ -27,6 +27,7 @@ import useAuthStore from '../../store/authStore';
 import Button from '../../components/ui/Button';
 import useApplicationStatus from '../../hooks/useApplicationStatus';
 import CorrectionRequestModal from '../../components/shared/CorrectionRequestModal';
+import ApplicationCancellation from '../../components/applicant/ApplicationCancellation';
 
 // Timeline definition updated for Phase 5 Payment Modernization
 const TIMELINE_STEPS = [
@@ -333,7 +334,7 @@ const StatusTracker = () => {
     );
   }
 
-  if (isLoading) {
+  if (isLoading && !applicationData) {
     return (
       <div className="flex min-h-[400px] flex-col items-center justify-center gap-4">
         <Loader2 size={28} className="animate-spin text-zinc-300" />
@@ -425,11 +426,13 @@ const StatusTracker = () => {
         </div>
       </div>
 
-      {/* PROCEDURE GUIDE (Collapsible Liliw Flow) */}
-      <ProcedureGuide currentStatus={currentStatus} />
+      <ApplicationCancellation key={appId} applicationNo={appId} details={applicationData.cancellation}
+        amountDue={totalAmount} onChange={refresh} />
+
+      {currentStatus !== STATUSES.CANCELLED && <ProcedureGuide currentStatus={currentStatus} />}
 
       {/* TIMELINE PROGRESS SECTION */}
-      <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white">
+      {currentStatus !== STATUSES.CANCELLED && <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white">
         <div className="border-b border-zinc-200 bg-zinc-50 px-5 py-4">
           <h2 className="font-mono text-[10px] tracking-[0.16em] text-zinc-600 uppercase">Application progress</h2>
         </div>
@@ -470,7 +473,7 @@ const StatusTracker = () => {
             </div>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* RETURNED ALERT (If returned by BPLO) */}
       {currentStatus === STATUSES.RETURNED && (
@@ -502,7 +505,7 @@ const StatusTracker = () => {
       )}
 
       {/* PHASE 3 & 5: DUAL PAYMENT CHANNELS CARD (WHEN STATUS IS 'For Payment') */}
-      {currentStatus === STATUSES.FOR_PAYMENT && (
+      {currentStatus === STATUSES.FOR_PAYMENT && applicationData.cancellation?.amount_received == null && (
         <div className="rounded-lg bg-zinc-900 p-6 text-white shadow-sm animate-in slide-in-from-bottom-4">
           {payment?.verification_status === 'Rejected' && <div role="status" className="mb-4 rounded-md bg-amber-100 px-4 py-3 text-sm text-amber-950">
             <p className="font-semibold">Treasury returned your payment proof</p>
@@ -546,7 +549,7 @@ const StatusTracker = () => {
             
             <div 
               className={`overflow-hidden transition-all duration-300 ease-in-out ${
-                isPaymentBreakdownExpanded ? 'max-h-[500px] opacity-100 mt-2' : 'max-h-0 opacity-0'
+                isPaymentBreakdownExpanded ? 'max-h-[600px] overflow-y-auto opacity-100 mt-2' : 'max-h-0 opacity-0'
               }`}
             >
               <div className="rounded-md border border-zinc-700 bg-zinc-800 p-4">
@@ -564,7 +567,7 @@ const StatusTracker = () => {
                       <div key={idx} className="flex items-start justify-between gap-4 border-b border-zinc-700/80 pb-2.5 last:border-0 last:pb-0">
                         <div className="flex-1">
                           <p className="text-xs text-zinc-200">{item.name}</p>
-                          {item.name === 'Penalty' && item.computation && (
+                          {['Penalty', 'Business Tax', 'Barangay Clearance (Apartment Doors)'].includes(item.name) && item.computation && (
                             <p className="mt-0.5 text-[11px] text-zinc-400">{item.computation}</p>
                           )}
                         </div>
@@ -572,6 +575,11 @@ const StatusTracker = () => {
                           ₱ {Number(item.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                         </p>
                       </div>
+                    ))}
+                    {assessmentBreakdown.apartment_clearances?.filter(clearance => clearance.subtotal != null && !clearance.collect_with_permit).map(clearance => (
+                      <p key={clearance.branch_id} className="text-xs text-zinc-300">
+                        {clearance.branch_name} · {clearance.door_count} door(s) × ₱{Number(clearance.rate_per_door).toFixed(2)} = ₱{Number(clearance.subtotal).toFixed(2)}, payable to the barangay
+                      </p>
                     ))}
                     <div className="mt-3 flex items-center justify-between border-t border-zinc-600 pt-3">
                       <p className="font-mono text-[10px] tracking-[0.16em] text-white uppercase font-medium">Total Assessed</p>

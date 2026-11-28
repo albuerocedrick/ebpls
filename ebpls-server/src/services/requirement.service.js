@@ -118,6 +118,15 @@ async function resolveApplicableRequirements({ application_type_id, org_type_id,
 }
 
 const sharedRequirements = new Set(['Valid Government ID', 'Previous Business Permit and Receipt']);
+const BARANGAY_CLEARANCE = 'Barangay Business Clearance';
+
+function expandApartmentClearance(requirements, activityNames, units = []) {
+  if (!activityNames.some(name => name?.trim().toLowerCase() === 'apartment')) return requirements;
+  if (!units.length) throw createError('Enter the apartment door or unit identifiers for this branch.', 400, ERROR_CODES.VALIDATION_ERROR);
+  return requirements.flatMap(requirement => requirement.name === BARANGAY_CLEARANCE
+    ? units.map(unit_identifier => ({ ...requirement, unit_identifier, max_files: 1 }))
+    : [requirement]);
+}
 
 async function resolveBranchRequirements({ type_id, org_type_id, branches }) {
   const shared = new Map();
@@ -127,7 +136,7 @@ async function resolveBranchRequirements({ type_id, org_type_id, branches }) {
     tenancy_type: branch.tenancy_type, activity_names: branch.activity_names,
   })));
   branches.forEach((branch, index) => {
-    for (const requirement of resolved[index]) {
+    for (const requirement of expandApartmentClearance(resolved[index], branch.activity_names, branch.apartment_units)) {
       if (requirement.condition_type === 'org_type' || sharedRequirements.has(requirement.name)) {
         shared.set(requirement.id, { ...requirement, branch_key: null });
       } else {
@@ -138,4 +147,4 @@ async function resolveBranchRequirements({ type_id, org_type_id, branches }) {
   return [...shared.values(), ...scoped];
 }
 
-module.exports = { resolveApplicableRequirements, resolveBranchRequirements };
+module.exports = { resolveApplicableRequirements, resolveBranchRequirements, expandApartmentClearance };

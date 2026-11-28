@@ -366,7 +366,7 @@ const getApplicationDetails = async (req, res, next) => {
         status,
         remarks,
         file_path,
-        application_document_files ( file_path, business_branches ( branch_name ) ),
+        application_document_files ( file_path, unit_identifier, business_branches ( branch_name ) ),
         requirement_types (
           name,
           max_files,
@@ -427,7 +427,10 @@ const getApplicationDetails = async (req, res, next) => {
       checklist.map(async (item) => {
         let signedUrl = null;
         let fileUrls = [];
-        const branchNamesByPath = new Map((item.application_document_files || []).map(file => [file.file_path, file.business_branches?.branch_name]));
+        const branchNamesByPath = new Map((item.application_document_files || []).map(file => [file.file_path, [
+          file.business_branches?.branch_name,
+          file.unit_identifier ? `Door ${file.unit_identifier}` : null,
+        ].filter(Boolean).join(' · ')]));
         const fileBranchNames = [];
         const agencyCode = item.requirement_types?.regulatory_agency_code || null;
         if (!agencyCode && item.file_path) {

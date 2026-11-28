@@ -1,6 +1,7 @@
 const { createError } = require('../middlewares/error.middleware');
 const money = value => Math.round(value * 100) / 100;
 const normalized = value => String(value || '').trim().toLowerCase();
+const APARTMENT_CLEARANCE_FEE = 'Barangay Clearance (Apartment Doors)';
 
 function number(value, label, minimum = 0) {
   const result = Number(value);
@@ -26,6 +27,31 @@ function scheduleFee(activity, items, rules) {
     if (!selected) throw createError(`No configured fee tier matches ${activity.name} (${count}).`, 422);
   } else selected = matches[0];
   return { amount: selected.is_exempt ? 0 : number(selected.amount, 'scheduled fee'), explanation: `${activity.name}: ${selected.business_type}${selected.tier_label ? ` / ${selected.tier_label}` : ''}` };
+}
+
+function calculateBusinessTax(source, schedule, totalGrossSales, totalCapital) {
+  const renewal = Number(source.application.type_id) === 2;
+  const basisType = renewal ? 'Gross_Sales' : schedule.new_business_basis;
+  if (basisType === 'Exempt') return { amount: 0, computation: 'New business is exempt under the configured Business Tax schedule' };
+  if (basisType === 'Gross_Sales' && source.activities.some(activity => activity.gross_sales_declared === false)) {
+    throw createError('Each line of business requires a gross sales declaration. Enter zero where there were no sales.', 422);
+  }
+  const basis = basisType === 'Capital' ? totalCapital : totalGrossSales;
+  const rate = number(renewal ? schedule.renewal_rate : schedule.new_business_rate, 'Business Tax rate');
+  const percentage = (rate * 100).toLocaleString('en-PH', { maximumFractionDigits: 4 });
+  return {
+    amount: money(basis * rate),
+    computation: `PHP ${basis.toFixed(2)} ${basisType === 'Capital' ? 'capital' : 'preceding-year gross sales'} × ${percentage}%`,
+  };
+}
+
+function calculateApartmentClearances(clearances) {
+  return clearances.map(({ rate, ...branch }) => {
+    if (!rate) return { ...branch, rate_per_door: null, subtotal: null, collect_with_permit: false };
+    const ratePerDoor = number(rate.rate_per_door, 'barangay door rate');
+    return { ...branch, rate_per_door: ratePerDoor, subtotal: money(branch.door_count * ratePerDoor),
+      collect_with_permit: rate.collect_with_permit, effective_from: rate.effective_from };
+  });
 }
 
 /** Pure calculation; all inputs come from one database snapshot. */
@@ -67,7 +93,10 @@ function computeAssessment(source) {
     visiting.add(fee.id);
     let base, amount, computation;
     const isTax = fee.name === 'Business Tax';
-    if (fee.computation_basis === 'Percentage') {
+    if (isTax && source.business_tax_schedule && [1, 2].includes(Number(source.application.type_id))) {
+      ({ amount, computation } = calculateBusinessTax(source, source.business_tax_schedule, totalGrossSales, totalCapital));
+      base = amount;
+    } else if (fee.computation_basis === 'Percentage') {
       const reference = feeTypes.find(item => item.id === fee.percentage_of_id);
       if (!reference) throw createError(`Configure the reference fee for ${fee.name}.`, 422);
       const referenceItem = calculate(reference);
@@ -101,8 +130,22 @@ function computeAssessment(source) {
     return item;
   }
   const lineItems = feeTypes.map(calculate);
+  const apartmentClearances = calculateApartmentClearances(source.apartment_clearances || []);
+  const billedClearances = apartmentClearances.filter(clearance => clearance.collect_with_permit);
+  if (billedClearances.length) {
+    if (!source.apartment_clearance_fee_type_id) throw createError('Configure the apartment clearance fee category.', 422);
+    const amount = money(billedClearances.reduce((sum, clearance) => sum + clearance.subtotal, 0));
+    lineItems.push({
+      fee_type_id: source.apartment_clearance_fee_type_id,
+      name: APARTMENT_CLEARANCE_FEE,
+      amount, base_amount: amount, unzoned_amount: amount, is_business_tax: false,
+      computation: billedClearances.map(clearance => `${clearance.branch_name}: ${clearance.door_count} door(s) × PHP ${clearance.rate_per_door.toFixed(2)}`).join(' + '),
+    });
+  }
   return { lineItems, totalAmount: money(lineItems.reduce((sum, item) => sum + item.amount, 0)),
-    context: { zone, branches: branchContext, total_capital: totalCapital, total_gross_sales: totalGrossSales, capital_below_floor: belowFloor, warnings, version: 3 }, source };
+    context: { zone, branches: branchContext, total_capital: totalCapital, total_gross_sales: totalGrossSales,
+      capital_below_floor: belowFloor, warnings, version: 4, business_tax_schedule: source.business_tax_schedule || null,
+      apartment_clearances: apartmentClearances }, source };
 }
 
 module.exports = { computeAssessment, money };

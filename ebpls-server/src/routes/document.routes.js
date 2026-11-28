@@ -11,6 +11,7 @@ const {
   getTOPPDF,
   getBarangayClearancePDF,
   getApplicationFormPDF,
+  getApplicationDocumentPreview,
 } = require('../controllers/document.controller');
 
 const { authenticate } = require('../middlewares/auth.middleware');
@@ -21,6 +22,7 @@ const router = express.Router();
 
 router.get('/application-form', getApplicationFormPDF);
 router.use(authenticate);
+router.post('/application-preview', authorize(ROLES.APPLICANT), getApplicationDocumentPreview);
 
 router.get('/application-form/:app_no',
   authorize(ROLES.APPLICANT, ROLES.BPLO_OFFICER, ROLES.ADMIN),

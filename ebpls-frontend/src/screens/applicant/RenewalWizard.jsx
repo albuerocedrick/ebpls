@@ -6,18 +6,19 @@ import {
   AlertTriangle, 
   ArrowLeft, 
   ArrowRight, 
-  Upload, 
   Loader2, 
   AlertCircle,
   Check,
-  Trash2,
   Info
 } from 'lucide-react';
 import apiClient from '../../utils/apiClient';
-import { ROUTES, API_ENDPOINTS } from '../../utils/constants';
+import { ROUTES } from '../../utils/constants';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
 import ApplicationPrivacyGate from '../../components/applicant/ApplicationPrivacyGate';
+import ApartmentUnitsInput from '../../components/applicant/ApartmentUnitsInput';
+import DocumentUploadPanel from '../../components/shared/DocumentUploadPanel';
+import { documentFiles, isApartmentActivity, matchesRequirement, requirementKey, validApartmentUnits } from '../../utils/uafForm';
 
 const STEPS = [
   { id: 1, title: 'Select Branches & Lines', desc: 'Choose units to renew' },
@@ -46,9 +47,11 @@ function RenewalApplication({ businessId }) {
   const [step, setStep] = useState(1);
   const [selectedBranchIds, setSelectedBranchIds] = useState(new Set());
   const [branchActivities, setBranchActivities] = useState({});
+  const [apartmentUnits, setApartmentUnits] = useState({});
   const [documents, setDocuments] = useState([]);
   const [requirements, setRequirements] = useState([]);
   const [isLoadingReqs, setIsLoadingReqs] = useState(false);
+  const [requirementsError, setRequirementsError] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [attestation, setAttestation] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -87,6 +90,7 @@ function RenewalApplication({ businessId }) {
             }));
           });
           setBranchActivities(initialActs);
+          setApartmentUnits(Object.fromEntries(branches.map(branch => [branch.branch_id, branch.apartment_units || []])));
         }
       } catch (err) {
         if (!cancelled) setDataError(err.message || 'Unable to load business renewal data.');
@@ -107,15 +111,19 @@ function RenewalApplication({ businessId }) {
     async function loadRequirements() {
       try {
         setIsLoadingReqs(true);
+        setRequirementsError('');
         const selectedBranches = (businessData.branches || [])
           .filter(b => selectedBranchIds.has(b.branch_id))
-          .map(b => ({
-            branch_key: b.branch_key || b.branch_id || 'main',
-            tenancy_type: b.tenancy_type,
-            activity_names: (branchActivities[b.branch_id] || [])
-              .filter(a => a.selected)
-              .map(a => a.name),
-          }));
+          .map(branch => {
+            const activityNames = (branchActivities[branch.branch_id] || []).filter(a => a.selected).map(a => a.name);
+            return {
+              branch_key: branch.branch_key || branch.branch_id || 'main',
+              tenancy_type: branch.tenancy_type,
+              activity_names: activityNames,
+              apartment_units: activityNames.some(isApartmentActivity)
+                ? (apartmentUnits[branch.branch_id] || []).map(unit => unit.trim()) : [],
+            };
+          });
 
         const res = await apiClient.post('/api/applications/requirements/branches', {
           type_id: 2,
@@ -123,11 +131,13 @@ function RenewalApplication({ businessId }) {
           branches: selectedBranches,
         });
 
-        if (!cancelled && res.success) {
-          setRequirements(res.data || []);
-        }
+        if (!res.success) throw new Error('Unable to load clearance requirements. Go back and retry.');
+        if (!cancelled) setRequirements(res.data || []);
       } catch (err) {
-        console.error('Failed to resolve requirements:', err.message);
+        if (!cancelled) {
+          setRequirements([]);
+          setRequirementsError(err.message || 'Unable to load clearance requirements. Go back and retry.');
+        }
       } finally {
         if (!cancelled) setIsLoadingReqs(false);
       }
@@ -135,7 +145,7 @@ function RenewalApplication({ businessId }) {
 
     loadRequirements();
     return () => { cancelled = true; };
-  }, [step, businessData, selectedBranchIds, branchActivities]);
+  }, [step, businessData, selectedBranchIds, branchActivities, apartmentUnits]);
 
   if (isLoadingData) {
     return (
@@ -195,60 +205,12 @@ function RenewalApplication({ businessId }) {
     });
   };
 
-  // Handle document upload
-  const handleFileUpload = async (requirementId, branchKey, file) => {
-    if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      alert('File size exceeds the 5 MB limit.');
-      return;
-    }
-
-    try {
-      setIsUploading(true);
-      const ext = file.name.split('.').pop().toLowerCase();
-      const mimeTypes = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
-      const mimeType = mimeTypes[ext] || file.type;
-
-      // 1. Request presigned upload URL
-      const urlRes = await apiClient.post(API_ENDPOINTS.APPLICATIONS_UPLOAD, {
-        fileName: file.name,
-        mimeType: mimeType,
-      });
-
-      if (!urlRes.success || !urlRes.data?.uploadUrl) {
-        throw new Error('Failed to acquire upload authorization.');
-      }
-
-      // 2. Upload file binary
-      const uploadResp = await fetch(urlRes.data.uploadUrl, {
-        method: 'PUT',
-        headers: { 'Content-Type': mimeType },
-        body: file,
-      });
-
-      if (!uploadResp.ok) throw new Error('File upload failed.');
-
-      const filePath = urlRes.data.filePath;
-
-      // 3. Save to documents state
-      setDocuments(prev => {
-        const filtered = prev.filter(d => !(d.requirement_id === requirementId && (d.branch_key === branchKey || (!d.branch_key && !branchKey))));
-        return [...filtered, {
-          requirement_id: requirementId,
-          branch_key: branchKey || null,
-          file_path: filePath,
-          file_name: file.name,
-        }];
-      });
-    } catch (err) {
-      alert(err.message || 'Error uploading file.');
-    } finally {
-      setIsUploading(false);
-    }
-  };
-
-  const removeDocument = (requirementId, branchKey) => {
-    setDocuments(prev => prev.filter(d => !(d.requirement_id === requirementId && (d.branch_key === branchKey || (!d.branch_key && !branchKey)))));
+  const saveFiles = (requirement, files) => {
+    setDocuments(previous => {
+      const otherDocuments = previous.filter(document => !matchesRequirement(document, requirement));
+      if (files.length === 0) return otherDocuments;
+      return [...otherDocuments, { requirement_id: requirement.id, branch_key: requirement.branch_key, unit_identifier: requirement.unit_identifier, files }];
+    });
   };
 
   // Validation checks per step
@@ -256,13 +218,13 @@ function RenewalApplication({ businessId }) {
 
   const canProceedStep2 = Array.from(selectedBranchIds).every(bId => {
     const activeActs = (branchActivities[bId] || []).filter(a => a.selected);
-    return activeActs.length > 0 && activeActs.every(a => a.gross_sales_prev_year !== '' && !isNaN(Number(a.gross_sales_prev_year)) && Number(a.gross_sales_prev_year) >= 0);
+    return activeActs.length > 0
+      && activeActs.every(a => a.gross_sales_prev_year !== '' && Number.isFinite(Number(a.gross_sales_prev_year)) && Number(a.gross_sales_prev_year) >= 0)
+      && (!activeActs.some(activity => isApartmentActivity(activity.name)) || validApartmentUnits(apartmentUnits[bId] || []));
   });
 
-  const canProceedStep3 = requirements.length === 0 || requirements.every(req => {
-    // Check if uploaded
-    return documents.some(d => d.requirement_id === req.id && (d.branch_key === req.branch_key || (!d.branch_key && !req.branch_key)));
-  });
+  const canProceedStep3 = !isLoadingReqs && !requirementsError && requirements.length > 0 && requirements.every(requirement =>
+    documentFiles(documents, requirement).length >= (requirement.name === 'Valid Government ID' ? 2 : 1));
 
   // Final submission
   const handleSubmitRenewal = async () => {
@@ -305,6 +267,8 @@ function RenewalApplication({ businessId }) {
             lessor_contact: b.lessor_contact || null,
             lessor_email: b.lessor_email || null,
             stall_unit_numbers: b.stall_unit_numbers || [],
+            apartment_units: acts.some(activity => isApartmentActivity(activity.name))
+              ? (apartmentUnits[b.branch_id] || []).map(unit => unit.trim()) : [],
             is_main: b.is_main,
             activities: acts,
           };
@@ -321,12 +285,13 @@ function RenewalApplication({ businessId }) {
         selected_branch_ids: Array.from(selectedBranchIds),
         unselected_branch_ids: unselectedBranchIds,
         branches: renewedBranches,
-        documents: documents.map(d => ({
-          requirement_id: d.requirement_id,
-          branch_key: d.branch_key,
-          file_path: d.file_path,
-          file_name: d.file_name,
-        })),
+        documents: requirements.flatMap(requirement => documentFiles(documents, requirement).map(file => ({
+          requirement_id: requirement.id,
+          branch_key: requirement.branch_key,
+          unit_identifier: requirement.unit_identifier,
+          file_path: file.file_path,
+          file_name: file.file_name,
+        }))),
       };
 
       const res = await apiClient.post('/api/applications/renew', payload);
@@ -596,6 +561,12 @@ function RenewalApplication({ businessId }) {
                       </div>
                     ))}
                   </div>
+                  {activeActs.some(activity => isApartmentActivity(activity.name)) && (
+                    <ApartmentUnitsInput
+                      units={apartmentUnits[branch.branch_id] || []}
+                      onChange={units => setApartmentUnits(previous => ({ ...previous, [branch.branch_id]: units }))}
+                    />
+                  )}
                 </div>
               );
             })}
@@ -605,7 +576,7 @@ function RenewalApplication({ businessId }) {
             <Button variant="secondary" leftIcon={<ArrowLeft size={16} />} onClick={() => setStep(1)}>
               Back
             </Button>
-            <Button variant="primary" disabled={!canProceedStep2} rightIcon={<ArrowRight size={16} />} onClick={() => setStep(3)}>
+            <Button variant="primary" disabled={!canProceedStep2} rightIcon={<ArrowRight size={16} />} onClick={() => { setRequirements([]); setStep(3); }}>
               Continue to Clearances
             </Button>
           </div>
@@ -627,61 +598,28 @@ function RenewalApplication({ businessId }) {
               <Loader2 size={24} className="animate-spin text-zinc-400 mb-2" />
               <p className="text-xs text-zinc-500">Resolving branch requirements…</p>
             </div>
+          ) : requirementsError ? (
+            <p role="alert" className="text-sm text-red-700">{requirementsError}</p>
           ) : (
             <div className="space-y-4">
-              {requirements.map(req => {
-                const uploaded = documents.find(d => d.requirement_id === req.id && (d.branch_key === req.branch_key || (!d.branch_key && !req.branch_key)));
-                const branchObj = req.branch_key ? branches.find(b => (b.branch_key === req.branch_key || b.branch_id === req.branch_key)) : null;
+              {requirements.map(requirement => {
+                const files = documentFiles(documents, requirement);
+                const branch = branches.find(b => (b.branch_key || b.branch_id || 'main') === requirement.branch_key);
+                const location = branch ? `${branch.branch_name} (${branch.barangay})` : 'Shared business documents';
 
                 return (
-                  <div key={`${req.id}-${req.branch_key || 'shared'}`} className="rounded-lg border border-zinc-200 bg-white p-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h4 className="text-sm font-semibold text-zinc-900">{req.name}</h4>
-                          {branchObj ? (
-                            <span className="rounded bg-zinc-100 px-2 py-0.5 font-mono text-[10px] text-zinc-700">
-                              {branchObj.branch_name} ({branchObj.barangay})
-                            </span>
-                          ) : (
-                            <span className="rounded bg-zinc-100 px-2 py-0.5 font-mono text-[10px] text-zinc-700">
-                              Shared Legal Entity
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-zinc-500 mt-1">{req.description || req.condition_description || 'Standard renewal document.'}</p>
-                      </div>
-
-                      <div className="shrink-0">
-                        {uploaded ? (
-                          <div className="flex items-center gap-2 rounded-md bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800 border border-emerald-200">
-                            <CheckCircle2 size={15} className="text-emerald-600" />
-                            <span className="truncate max-w-[150px] font-medium">{uploaded.file_name}</span>
-                            <button
-                              type="button"
-                              onClick={() => removeDocument(req.id, req.branch_key)}
-                              className="text-zinc-400 hover:text-red-600 transition-colors ml-1"
-                              title="Remove file"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        ) : (
-                          <label className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 shadow-sm hover:bg-zinc-50 transition-colors">
-                            <Upload size={14} />
-                            <span>Upload File</span>
-                            <input
-                              type="file"
-                              accept=".pdf,.jpg,.jpeg,.png"
-                              className="hidden"
-                              onChange={(e) => handleFileUpload(req.id, req.branch_key, e.target.files[0])}
-                              disabled={isUploading}
-                            />
-                          </label>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+                  <DocumentUploadPanel
+                    key={requirementKey(requirement)}
+                    title={requirement.unit_identifier ? `${requirement.name} · Door ${requirement.unit_identifier}` : requirement.name}
+                    description={`${location} · ${requirement.condition_description || requirement.description || 'Renewal document'}`}
+                    value={files.length ? files : null}
+                    maxFiles={requirement.max_files}
+                    disabled={isUploading}
+                    onChange={nextFiles => saveFiles(requirement, Array.isArray(nextFiles) ? nextFiles : [nextFiles])}
+                    onRemove={() => saveFiles(requirement, [])}
+                    onUploadStart={() => setIsUploading(true)}
+                    onUploadEnd={() => setIsUploading(false)}
+                  />
                 );
               })}
             </div>
@@ -764,6 +702,11 @@ function RenewalApplication({ businessId }) {
                             ₱{Number(a.gross_sales_prev_year).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
                           </span>
                         </div>
+                      ))}
+                      {requirements.filter(requirement => requirement.unit_identifier && requirement.branch_key === (b.branch_key || b.branch_id || 'main')).map(requirement => (
+                        <p key={requirementKey(requirement)} className="break-all text-zinc-600">
+                          Door {requirement.unit_identifier} clearance · {documentFiles(documents, requirement)[0]?.file_name}
+                        </p>
                       ))}
                       <div className="border-t border-zinc-100 pt-2 flex items-center justify-between font-semibold text-zinc-900">
                         <span>Total Declared Gross Sales:</span>

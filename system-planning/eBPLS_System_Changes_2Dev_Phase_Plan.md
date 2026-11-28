@@ -2,6 +2,8 @@
 
 **Electronic Business Permits and Licensing System — BOSS & E-Resibo | Municipality of Liliw**
 
+The [Phase 9 follow-up](#part-3--phase-9-follow-up-revisions) assigns the six new requests (items #8–#13) to Dev 1 and Dev 2 using the latest request numbering.
+
 This document defines a **sequential, phase-by-phase implementation plan** splitting the 9 requested system changes equally between two full-stack developers:
 
 - **Developer 1 (Phases 1–4)**: Owns the first half (**Items #1–#4**) across Database, Backend, Frontend, and QA, then hands off a verified branch.
@@ -160,3 +162,58 @@ flowchart TD
 - Update [`ebpls-server/test/expiry-monitor.test.js`](../ebpls-server/test/expiry-monitor.test.js) for `30`, `15`, `7`, and `0` (expired-unrenewed) tiers, deduplication, and renewal suppression.
 - Add tests for `getCompletedApplications`, `getMyApprovedBusinesses` fallback, `generateApplicationFormPDF`, and `privacy_agreed` validation.
 - Run full backend test suite (`npm test` in `ebpls-server`) and frontend verification (`npm run lint` and `npm run build` in `ebpls-frontend`).
+
+---
+
+## Part 3 — Phase 9 Follow-up Revisions
+
+This phase gives existing Admins a complete applicant record, improves document review and permit downloads, updates two fee rules, and lets applicants withdraw eligible applications.
+
+| Request | Owner | Deliverable |
+|---|---|---|
+| #8 Admin applicant access | Dev 1 | Read-only applicant detail view for the existing Admin role, including email, with audited access and an account recovery option. |
+| #9 Downloadable business permit format | Dev 1 | Original Liliw permit layout used for downloads and permit email attachments. |
+| #10 Preview uploaded documents | Dev 1 | View each uploaded file in **Step 5 — Review**, with a link back to Step 4 to replace it. |
+| #11 Municipal license based on gross sales | Dev 2 | Use the existing Business Tax line as the working scope, apply the confirmed gross-sales schedule, and show the calculation on the bill. |
+| #12 Barangay clearance per apartment door | Dev 2 | Require one barangay clearance per apartment door and show any approved per-door charge where it is collected. |
+| #13 Applicant cancellation and short payment | Dev 2 | Add **Cancel application** for eligible cases and show the Treasury next step when a payment is short. |
+
+### Dev 1 — Admin applicant access, permit PDF, and Step 5 review
+
+1. **#8 Admin applicant access.** Use the existing Admin role for the restricted detail page in Application Explorer. Show the applicant’s email, profile and contact details, business and branch information, applications, uploaded documents, assessment and payment history, and permits. Preserve access to the BPLO verifier through the **Open BPLO review** link. Use an explicit list of response fields and audit sensitive record access. Passwords, password hashes, and reset tokens stay private. Account recovery uses the existing email reset flow. [Admin routes](../ebpls-server/src/routes/admin.routes.js) · [Application Explorer](../ebpls-frontend/src/screens/admin/ApplicationExplorer.jsx) · [Account recovery](../ebpls-server/src/routes/auth.routes.js)
+2. **#9 Business permit PDF.** Create the original layout below in the shared permit generator. Use the same layout for applicant downloads and email attachments. Apply it to permits issued from the rollout onward and retain the previous layout for earlier permits. Keep existing permit numbers and dates on repeat downloads. Verify long names, addresses, and activity lists in a rendered sample for BPLO sign-off. [Permit download](../ebpls-server/src/controllers/document.controller.js) · [PDF generator](../ebpls-server/src/services/pdf.service.js) · [Email attachments](../ebpls-server/src/services/email.service.js)
+3. **#10 Step 5 document review.** Add a **View** action per PDF, JPG, or PNG, grouped by requirement and branch. Reuse the existing local preview for a fresh upload. Request a short-lived signed URL for saved drafts and returned applications after the server verifies file ownership. Keep files private, offer a retry if a preview expires, and let the applicant return to Step 4 without losing other entries. [Step 5](../ebpls-frontend/src/screens/applicant/uaf-steps/Step5_Review.jsx) · [Upload panel](../ebpls-frontend/src/components/shared/DocumentUploadPanel.jsx) · [Storage service](../ebpls-server/src/services/storage.service.js)
+
+#### Original business permit layout
+
+Use US Letter portrait with a white background, a navy title, and thin dividers that remain legible in grayscale. Keep the permit number and expiration date visible near the top.
+
+| Page area | Contents |
+|---|---|
+| Header | Centered Republic, province, and Municipality of Liliw lines, with the municipal seal when supplied and **BUSINESS PERMIT** beneath them. |
+| Permit details | Prominent permit number, with date issued and **Valid until** alongside it. |
+| Business details | Large registered business name, optional trade name, then owner and business address. |
+| Authorized activities | Wrapped list of approved lines of business, with a numbered continuation page if needed. |
+| Footer | Authorized signatory name and title, application reference, and the existing display notice. |
+
+### Dev 2 — Assessment, barangay clearance, and cancellation
+
+1. **#11 Gross-sales calculation.** Treat “municipal license” as the existing Business Tax line for planning. Use declared preceding-year gross sales for renewals and apply Treasury’s confirmed rates or brackets. Treasury confirms the basis for new businesses without prior-year sales and the treatment of zero versus missing declarations. The existing engine falls back to capitalization when gross sales are zero and uses a 2% fallback when the rate is missing. Use the approved schedule for release. Cover multiple branches and activities, exemptions, and rounding. Store the inputs and rate with the assessment and show the same amount in the applicant breakdown, Treasury view, and Tax Order of Payment. Preserve finalized assessments. [Assessment engine](../ebpls-server/src/utils/assessment-engine.js) · [Fee definitions](../ebpls-server/supabase/migrations/008_treasury.sql)
+2. **#12 Apartment doors.** Require one barangay-issued clearance for each apartment door. For apartment applications and renewals, collect a whole-number count and a door or unit identifier for each location. In Step 4, require a clearance upload tied to each door. In Step 5 and BPLO review, match each file to its location and unit. Use physically issued clearances through the current upload workflow. Show the approved per-door rate and subtotal where the fee is collected. Confirm the rate, count rules, and collecting office before enabling any new charge. The apartment entries in the repository’s revenue-code notes belong to the Mayor’s Permit Fee schedule. [Upload requirements](../ebpls-server/supabase/migrations/034_requirements_revision.sql) · [Step 4](../ebpls-frontend/src/screens/applicant/uaf-steps/Step4_Documents.jsx) · [Revenue-code notes](eBPLS_July2026_Revenue_Code_Fees.md)
+3. **#13 Cancel application.** Offer **Cancel application** in the status tracker during Pending, Under Review, Returned, Verified, For Assessment, Assessed, or For Payment. Immediate cancellation requires zero funds received, no active payment or proof review, and no issued permit. Once Treasury confirms a short payment, show the remaining balance and offer **Request cancellation** if funds were received. Treasury must reconcile the amount and record its disposition before closure. Paid or issued applications stay intact. Ask for confirmation and a reason, record the actor and timestamp, surface the outcome to the applicant and staff, and retain the application, assessment, and payment history. Make cancellation idempotent and enforce eligibility under the same application lock as OTC payment and proof verification. [Status tracker](../ebpls-frontend/src/screens/applicant/StatusTracker.jsx) · [Online payment verification](../ebpls-server/supabase/migrations/051_atomic_payment_verification.sql) · [OTC payment](../ebpls-server/supabase/migrations/057_atomic_otc_and_expiry_delivery.sql)
+
+### Handoff and acceptance
+
+1. **Agree on shared fields first.** Dev 2 owns door-specific requirements and Step 4 changes, and defines the apartment-door and cancellation response fields. Dev 1 owns Step 5 and integrates those fields into the review and Admin views. Both can start while the offices confirm release inputs.
+2. **Cross-review in staging.** Dev 1 verifies role grants and revocations, audit entries, previews after reloading a draft, and the permit as a download and an email attachment. Dev 2 verifies Treasury-provided gross-sales examples and one-door, multi-door, multi-branch, and non-apartment cases. Confirm that three doors require three clearances and that a missing door clearance is flagged. Test cancellation before payment, a confirmed short payment, repeated requests, and simultaneous payment and cancellation.
+3. **Sign off with the offices.** BPLO approves the rendered permit, Treasury verifies the fee and payment results against worked examples, and the barangay verifies the door count and clearance output. Run the backend test suite and frontend lint and build before release.
+
+### Inputs needed before release
+
+| From | Confirmation needed |
+|---|---|
+| BPLO | Review Dev 1’s rendered sample and confirm the municipal seal and signatory details. |
+| Municipal Treasury | Confirm the Business Tax scope, approved schedule, effective date, new-business basis, and worked renewal example. Validate the short-payment reconciliation steps during staging. |
+| Barangay | Confirm which apartment doors count and provide the approved per-door fee and collecting office. |
+
+Apply migrations `058` through `061` before deploying the Phase 9 application code. Configure rates under **Admin → Master Data → Business Tax Schedules** and **Barangay Door Rates**. Both schedules start inactive. Use the confirmed effective dates and enable collection with the permit only for the barangays that collect through eBPLS.

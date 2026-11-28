@@ -6,6 +6,7 @@
 
 const express = require('express');
 const treasuryController = require('../controllers/treasury.controller');
+const { listShortPayments, recordShortPayment, resolveShortPayment } = require('../controllers/cancellation.controller');
 const { authenticate } = require('../middlewares/auth.middleware');
 const { authorize } = require('../middlewares/rbac.middleware');
 const { ROLES } = require('../utils/constants');
@@ -104,6 +105,10 @@ router.post('/payments/otc', treasuryController.recordOTCPayment);
  */
 router.get('/payments/pending-proofs', treasuryController.getPendingPaymentProofs);
 router.get('/payments/pending-proofs/count', treasuryController.getPendingProofCount);
+
+router.get('/payments/short-payments', listShortPayments);
+router.put('/payments/:id/short-proof', recordShortPayment);
+router.put('/payments/short-payments/:app_no/resolve', resolveShortPayment);
 
 /**
  * @route   PUT /api/treasury/payments/:id/verify-proof

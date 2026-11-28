@@ -7,6 +7,8 @@ import Select from '../../components/ui/Select';
 
 const TABLES = [
   { id: 'fee_types', name: 'Fee Types', columns: ['name', 'description', 'computation_basis', 'fixed_amount', 'percentage_value', 'percentage_of_id', 'is_active'] },
+  { id: 'business_tax_schedules', name: 'Business Tax Schedules', columns: ['effective_from', 'renewal_rate', 'new_business_basis', 'new_business_rate', 'is_active'] },
+  { id: 'barangay_door_rates', name: 'Barangay Door Rates', columns: ['barangay_id', 'effective_from', 'rate_per_door', 'collect_with_permit', 'is_active'] },
   { id: 'requirement_types', name: 'Requirement Types', columns: ['name', 'description', 'applies_to_new', 'applies_to_renewal', 'is_conditional', 'condition_type', 'condition_description', 'sort_order', 'max_files', 'is_active'] },
   { id: 'requirement_conditions', name: 'Requirement Conditions', columns: ['requirement_id', 'match_value'] },
   { id: 'clearance_types', name: 'Clearance Types', columns: ['name'] },
@@ -31,6 +33,8 @@ const PROTECTED_NAMES = [
   'Sketch of Location',
   "Mayor's Permit Fee",
   'Fire Safety Inspection Fee',
+  'Business Tax',
+  'Barangay Clearance (Apartment Doors)',
   'MAYOR_NAME',
   'BPLO_CHIEF_NAME',
   'TREASURER_NAME',
@@ -45,6 +49,7 @@ const MasterData = () => {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [zones, setZones] = useState([]);
+  const [barangays, setBarangays] = useState([]);
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -56,6 +61,7 @@ const MasterData = () => {
   // Create State
   const [isCreating, setIsCreating] = useState(false);
   const [createForm, setCreateForm] = useState({});
+  const isRateTable = ['business_tax_schedules', 'barangay_door_rates'].includes(activeTable.id);
 
   useEffect(() => {
     let cancelled = false;
@@ -68,13 +74,15 @@ const MasterData = () => {
       setIsCreating(false);
       setCreateForm({});
       try {
-        const [res, zonesRes] = await Promise.all([
+        const [res, zonesRes, barangaysRes] = await Promise.all([
           apiClient.get(`/api/admin/master-data/${activeTable.id}`),
           activeTable.id === 'barangays' ? apiClient.get('/api/admin/master-data/location_zones') : Promise.resolve(null),
+          activeTable.id === 'barangay_door_rates' ? apiClient.get('/api/admin/master-data/barangays') : Promise.resolve(null),
         ]);
         if (!cancelled) {
           setData(res.data || []);
           setZones(zonesRes?.data || []);
+          setBarangays(barangaysRes?.data || []);
         }
       } catch (err) {
         if (!cancelled) {
@@ -119,7 +127,7 @@ const MasterData = () => {
     try {
       // Provide defaults for specific columns
       const payload = { ...createForm };
-      if (activeTable.columns.includes('is_active') && payload.is_active === undefined) payload.is_active = true;
+      if (activeTable.columns.includes('is_active') && payload.is_active === undefined) payload.is_active = !isRateTable;
       if (activeTable.columns.includes('computation_basis') && payload.computation_basis === undefined) payload.computation_basis = 'Fixed';
 
       const res = await apiClient.post(`/api/admin/master-data/${activeTable.id}`, payload);
@@ -159,6 +167,7 @@ const MasterData = () => {
     // Conditional disabling for Fee Types based on computation basis
     if (activeTable.id === 'fee_types') {
       const basis = currentForm.computation_basis || 'Fixed';
+      if (currentForm.name === 'Barangay Clearance (Apartment Doors)' && col !== 'description') disabled = true;
       if (col === 'fixed_amount' && basis !== 'Fixed') {
         disabled = true;
       }
@@ -168,6 +177,30 @@ const MasterData = () => {
       if (col === 'percentage_of_id' && basis !== 'Percentage') {
         disabled = true;
       }
+    }
+    if (col === 'barangay_id') {
+      return (
+        <Select aria-label="Barangay" value={value ?? ''} onChange={e => onChange(col, e.target.value ? Number(e.target.value) : undefined)} size="sm">
+          <option value="">Select barangay</option>
+          {barangays.map(barangay => <option key={barangay.id} value={barangay.id}>{barangay.name}</option>)}
+        </Select>
+      );
+    }
+    if (col === 'new_business_basis') {
+      return (
+        <Select aria-label="New business basis" value={value ?? ''} onChange={e => {
+          onChange(col, e.target.value || undefined);
+          if (e.target.value === 'Exempt') onChange('new_business_rate', 0);
+        }} size="sm">
+          <option value="">Select basis</option>
+          <option value="Capital">Capital investment</option>
+          <option value="Gross_Sales">Preceding-year gross sales</option>
+          <option value="Exempt">Exempt</option>
+        </Select>
+      );
+    }
+    if (col === 'effective_from') {
+      return <input type="date" aria-label="Effective from" value={value ?? ''} onChange={e => onChange(col, e.target.value || undefined)} className="w-full rounded-xl border border-gray-200 px-3 py-2 text-xs" />;
     }
     if (col === 'zone_id') {
       return (
@@ -194,8 +227,8 @@ const MasterData = () => {
         </select>
       );
     }
-    if (col === 'is_active' || col === 'applies_to_new' || col === 'applies_to_renewal' || col === 'is_conditional') {
-      const boolVal = value === undefined ? (col === 'is_conditional' ? false : true) : value; // default true for all except is_conditional
+    if (['is_active', 'collect_with_permit', 'applies_to_new', 'applies_to_renewal', 'is_conditional'].includes(col)) {
+      const boolVal = value ?? (!isRateTable && col !== 'is_conditional');
       return (
         <Select 
           value={boolVal ? 'true' : 'false'} 
@@ -239,14 +272,16 @@ const MasterData = () => {
         </Select>
       );
     }
-    if (['fixed_amount', 'percentage_value', 'sort_order', 'max_files', 'requirement_id', 'min_capital_floor', 'fee_multiplier', 'latitude', 'longitude'].includes(col)) {
+    const isTaxRate = ['renewal_rate', 'new_business_rate'].includes(col);
+    if (col === 'new_business_rate' && currentForm.new_business_basis === 'Exempt') disabled = true;
+    if (isTaxRate || ['rate_per_door', 'fixed_amount', 'percentage_value', 'sort_order', 'max_files', 'requirement_id', 'min_capital_floor', 'fee_multiplier', 'latitude', 'longitude'].includes(col)) {
       return (
         <input
           type="number"
           aria-label={col.replace(/_/g, ' ')}
-          step={['latitude', 'longitude'].includes(col) ? '0.0000001' : col === 'fee_multiplier' ? '0.0001' : ['sort_order', 'max_files', 'requirement_id'].includes(col) ? '1' : '0.01'}
-          min={col === 'latitude' ? -90 : col === 'longitude' ? -180 : col === 'fee_multiplier' ? 0.0001 : undefined}
-          max={col === 'latitude' ? 90 : col === 'longitude' ? 180 : undefined}
+          step={isTaxRate ? '0.000001' : ['latitude', 'longitude'].includes(col) ? '0.0000001' : col === 'fee_multiplier' ? '0.0001' : ['sort_order', 'max_files', 'requirement_id'].includes(col) ? '1' : '0.01'}
+          min={isTaxRate || col === 'rate_per_door' ? 0 : col === 'latitude' ? -90 : col === 'longitude' ? -180 : col === 'fee_multiplier' ? 0.0001 : undefined}
+          max={isTaxRate ? 1 : col === 'latitude' ? 90 : col === 'longitude' ? 180 : undefined}
           placeholder={`Enter ${col.replace(/_/g, ' ')}`}
           value={value === undefined || value === null ? '' : value}
           onChange={(e) => onChange(col, e.target.value === '' ? null : Number(e.target.value))}
@@ -268,6 +303,9 @@ const MasterData = () => {
   };
 
   const displayValue = (col, value) => {
+    if (col === 'barangay_id') return barangays.find(barangay => barangay.id === value)?.name || '—';
+    if (['renewal_rate', 'new_business_rate'].includes(col)) return Number(value).toLocaleString('en-PH', { style: 'percent', maximumFractionDigits: 4 });
+    if (col === 'rate_per_door') return Number(value).toLocaleString('en-PH', { style: 'currency', currency: 'PHP' });
     if (col === 'zone_id') {
       const zone = zones.find(item => item.id === value);
       return <span className="text-sm text-gray-800">{zone ? `${zone.name}${zone.is_active ? '' : ' (Inactive)'}` : '—'}</span>;
@@ -285,7 +323,7 @@ const MasterData = () => {
         <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-gray-50 text-gray-400">Inactive</span>
       );
     }
-    if (col === 'applies_to_new' || col === 'applies_to_renewal' || col === 'is_conditional') {
+    if (['applies_to_new', 'applies_to_renewal', 'is_conditional', 'collect_with_permit'].includes(col)) {
       return value ? (
         <span className="text-sm font-medium text-gray-700">Yes</span>
       ) : (
@@ -341,6 +379,13 @@ const MasterData = () => {
           {['barangays', 'location_zones'].includes(activeTable.id) && (
             <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
               Review starter zoning before using it for assessments: Poblacion barangays start in Zone 1; all others start in Zone 3. Assign confirmed highway/main-road barangays to Zone 2. Coordinates are derived from barangay boundaries and can be replaced with approved reference points. Existing barangay names are locked to preserve application links.
+            </p>
+          )}
+          {isRateTable && (
+            <p className="mb-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-sm text-zinc-700">
+              {activeTable.id === 'business_tax_schedules'
+                ? 'Enter approved rates as decimals (0.02 represents 2%). The latest active schedule on the application filing date applies.'
+                : 'Enter the approved PHP amount for one door. Select Collect with permit only when Treasury collects this fee. The latest active rate for each barangay on the filing date applies.'}
             </p>
           )}
           {loadError && (

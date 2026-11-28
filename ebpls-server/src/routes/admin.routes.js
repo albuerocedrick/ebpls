@@ -7,6 +7,7 @@
 const express = require('express');
 const multer = require('multer');
 const adminController = require('../controllers/admin.controller');
+const applicantRecords = require('../controllers/admin-applicant.controller');
 const { authenticate } = require('../middlewares/auth.middleware');
 const { authorize } = require('../middlewares/rbac.middleware');
 const { ROLES } = require('../utils/constants');
@@ -50,6 +51,8 @@ router.get('/health', adminController.getHealth);
  * @access  Admin
  */
 router.get('/applications', adminController.getAllApplications);
+router.get('/applications/:app_no/applicant', applicantRecords.getApplicationApplicant);
+router.get('/applications/:app_no/applicant/documents/:document', applicantRecords.getApplicantDocument);
 
 /**
  * @route   GET /api/admin/users

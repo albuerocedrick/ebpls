@@ -5,6 +5,7 @@ const { once } = require('node:events');
 const officer = '11111111-1111-4111-8111-111111111111';
 let rpcCalls = [];
 let dbTables = {};
+let auditCalls = [];
 
 const mockDatabase = {
   from(table) {
@@ -15,6 +16,7 @@ const mockDatabase = {
       select() { return this; },
       update(payload) { updating = true; updatePayload = payload; return this; },
       eq(col, val) { selectedEq[col] = val; return this; },
+      neq() { return this; },
       order() { return this; },
       in() { return this; },
       range() { return this; },
@@ -48,6 +50,9 @@ const mockDatabase = {
         }
         if (table === 'application_data_reviews') {
           return Promise.resolve({ data: dbTables.data_reviews || [], error: null }).then(resolve, reject);
+        }
+        if (table === 'roles') {
+          return Promise.resolve({ data: dbTables.roles, error: null }).then(resolve, reject);
         }
         return Promise.resolve({ data: null, error: null }).then(resolve, reject);
       },
@@ -95,7 +100,7 @@ function stub(name, exports) {
 stub('../src/config/supabase', { supabaseAdmin: mockDatabase });
 stub('../src/services/pdf.service', {});
 stub('../src/services/email.service', { dispatchEmail() {}, EMAIL_TRIGGERS: {} });
-stub('../src/services/audit.service', { logAction: async () => {}, AUDIT_ACTIONS: require('../src/utils/constants').AUDIT_ACTIONS });
+stub('../src/services/audit.service', { logAction: async event => { auditCalls.push(event); }, AUDIT_ACTIONS: require('../src/utils/constants').AUDIT_ACTIONS });
 stub('../src/services/storage.service', {
   generatePresignedDownloadUrl: async (p) => `https://example.test/download/${p}`,
   generatePresignedUploadUrl: async () => ({ signedUrl: 'https://example.test/upload', path: 'upload.pdf' }),
@@ -127,7 +132,9 @@ after(async () => {
 
 beforeEach(() => {
   rpcCalls = [];
+  auditCalls = [];
   dbTables = {
+    roles: [{ role_id: 1, role_name: 'Applicant' }, { role_id: 2, role_name: 'Admin' }, { role_id: 9, role_name: 'Super_Admin' }],
     applications: {
       application_no: 'APP-BPLO-1',
       status: 'Under Review',
@@ -135,6 +142,7 @@ beforeEach(() => {
       type_id: 1,
       application_types: { name: 'New' },
       businesses: {
+        taxpayer_id: officer,
         business_name: 'Liliw Footwear Craft',
         trade_name: 'Liliw Shoes',
         org_type_id: 1,
@@ -234,8 +242,40 @@ async function request(url, method = 'GET', body, role = 'BPLO_Officer') {
   } catch {
     parsedBody = text;
   }
-  return { status: res.status, body: parsedBody };
+  return { status: res.status, body: parsedBody, headers: res.headers };
 }
+
+test('the existing Admin role can view applicant records and documents with mandatory audit events', async () => {
+  const path = '/api/admin/applications/APP-BPLO-1/applicant';
+  dbTables.applications.businesses.taxpayers = { users: { email: 'applicant@example.test' } };
+  dbTables.applications.doc_verifications = [{ file_path: 'applicant/clearance.pdf', requirement_types: { name: 'Barangay Business Clearance' } }];
+  assert.equal((await request(path, 'GET', null, null)).status, 401);
+  assert.equal((await request(path, 'GET', null, 'Applicant')).status, 403);
+  assert.equal((await request(path, 'GET', null, 'BPLO_Officer')).status, 403);
+  assert.equal((await request(path, 'GET', null, 'Super_Admin')).status, 403);
+  const result = await request(path, 'GET', null, 'Admin');
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get('cache-control'), 'no-store');
+  assert.equal(result.body.data.application_no, 'APP-BPLO-1');
+  assert.equal(result.body.data.businesses.taxpayers.users.email, 'applicant@example.test');
+  const [document] = result.body.data.documents;
+  assert.equal(document.path, undefined);
+  const documentPath = `${path}/documents/${document.id}`;
+  assert.equal((await request(documentPath, 'GET', null, 'BPLO_Officer')).status, 403);
+  const preview = await request(documentPath, 'GET', null, 'Admin');
+  assert.equal(preview.status, 200);
+  assert.equal(preview.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(auditCalls.map(event => [event.action, event.required]), [
+    ['APPLICANT_RECORD_VIEWED', true], ['APPLICANT_DOCUMENT_VIEWED', true],
+  ]);
+});
+
+test('user management lists assignable roles for Admins', async () => {
+  const result = await request('/api/admin/roles', 'GET', null, 'Admin');
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.data.map(role => role.role_name), ['Applicant', 'Admin']);
+  assert.equal((await request('/api/admin/roles', 'GET', null, 'BPLO_Officer')).status, 403);
+});
 
 test('GET /api/bplo/applications/:app_no returns tenancy, stalls, and location zone', async () => {
   const res = await request('/api/bplo/applications/APP-BPLO-1', 'GET');

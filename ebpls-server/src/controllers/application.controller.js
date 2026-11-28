@@ -179,6 +179,11 @@ const requestUploadUrl = async (req, res, next) => {
   }
 };
 
+const cancellableStatuses = new Set([
+  STATUSES.PENDING, STATUSES.UNDER_REVIEW, STATUSES.RETURNED, STATUSES.VERIFIED,
+  STATUSES.FOR_ASSESSMENT, STATUSES.ASSESSED, STATUSES.FOR_PAYMENT,
+]);
+
 /**
  * GET /api/applications/:app_no/status
  * Polls the current state machine status of a specific application.
@@ -198,6 +203,10 @@ const getStatus = async (req, res, next) => {
         status,
         updated_at,
         return_remarks,
+        cancelled_at,
+        cancellation_reason,
+        application_short_payments (amount_received, requested_at, resolved_at),
+        permits (id),
         businesses!inner (
           taxpayer_id,
           business_name,
@@ -208,7 +217,7 @@ const getStatus = async (req, res, next) => {
           total_amount,
         penalty_amount,
         penalty_reason,
-          transactions (verification_status, or_number, rejection_reason, tendered_type)
+          transactions (verification_status, or_number, paid_at, rejection_reason, tendered_type)
         )
       `)
       .eq('application_no', app_no)
@@ -219,6 +228,15 @@ const getStatus = async (req, res, next) => {
       throw createError('Application not found.', 404, ERROR_CODES.NOT_FOUND);
     }
 
+    const assessment = Array.isArray(data.assessments) ? data.assessments[0] : data.assessments;
+    const transactions = [assessment?.transactions].flat().filter(Boolean);
+    const shortPayment = [data.application_short_payments].flat().find(payment => payment && !payment.resolved_at);
+    const paymentBlocksCancellation = transactions.some(transaction => transaction.or_number || transaction.paid_at ||
+      ['Verified', 'Pending'].includes(transaction.verification_status));
+    const permitIssued = [data.permits].flat().some(Boolean);
+    const cancellationAction = cancellableStatuses.has(data.status) && !permitIssued && !paymentBlocksCancellation && !shortPayment?.requested_at
+      ? (shortPayment ? 'request' : 'cancel') : null;
+
     return res.status(200).json({
       success: true,
       data: {
@@ -226,6 +244,13 @@ const getStatus = async (req, res, next) => {
         status: data.status,
         last_updated: data.updated_at,
         return_remarks: data.return_remarks,
+        cancellation: {
+          action: cancellationAction,
+          cancelled_at: data.cancelled_at,
+          reason: data.cancellation_reason,
+          requested_at: shortPayment?.requested_at ?? null,
+          amount_received: shortPayment?.amount_received ?? null,
+        },
         businesses: {
           business_name: data.businesses.business_name,
           bin: data.businesses.bin
@@ -345,6 +370,7 @@ const getApplicationForEdit = async (req, res, next) => {
         activity_id,
         capitalization,
         gross_sales_prev_year,
+        gross_sales_declared,
         metric_count,
         branch_id,
         psic_code,
@@ -370,7 +396,7 @@ const getApplicationForEdit = async (req, res, next) => {
         status,
         remarks,
         file_path,
-        application_document_files ( file_path, position, business_branches ( branch_key ) ),
+        application_document_files ( file_path, position, unit_identifier, business_branches ( branch_key ) ),
         requirement_types ( name )
       `)
       .eq('application_no', app_no);
@@ -382,14 +408,23 @@ const getApplicationForEdit = async (req, res, next) => {
       name: a.business_activities?.name || '',
       psic_code: a.psic_code || a.business_activities?.psic_code || '',
       capital_investment: String(a.capitalization || 0),
-      gross_sales_prev_year: String(a.gross_sales_prev_year ?? 0),
+      gross_sales_prev_year: a.gross_sales_declared === false ? '' : String(a.gross_sales_prev_year ?? 0),
       units: 1,
       metric_count: a.metric_count ? String(a.metric_count) : '',
     });
+    const apartmentUnitsByBranch = new Map();
+    for (const file of (docRows || []).flatMap(row => row.application_document_files || [])) {
+      if (!file.unit_identifier) continue;
+      const key = file.business_branches?.branch_key ?? 'main';
+      const units = apartmentUnitsByBranch.get(key) || [];
+      units.push(file.unit_identifier);
+      apartmentUnitsByBranch.set(key, units);
+    }
     const branchIds = new Set((activities || []).map(a => a.branch_id).filter(Boolean));
     const branches = (biz.business_branches || []).filter(b => branchIds.has(b.branch_id))
       .sort((a, b) => Number(b.is_main) - Number(a.is_main) || a.branch_name.localeCompare(b.branch_name))
-      .map(branch => ({ ...branch, lineOfBusinesses: activities.filter(a => a.branch_id === branch.branch_id).map(toActivity) }));
+      .map(branch => ({ ...branch, apartment_units: apartmentUnitsByBranch.get(branch.branch_key) || [],
+        lineOfBusinesses: activities.filter(a => a.branch_id === branch.branch_id).map(toActivity) }));
 
     return res.status(200).json({
       success: true,
@@ -431,6 +466,7 @@ const getApplicationForEdit = async (req, res, next) => {
         },
         step3: {
           stall_unit_numbers: biz.stall_unit_numbers || [],
+          apartment_units: apartmentUnitsByBranch.get('main') || [],
           lineOfBusinesses: (activities || []).map(toActivity),
         },
         step4: {
@@ -442,6 +478,7 @@ const getApplicationForEdit = async (req, res, next) => {
               : d.file_path.split(',').map(file_path => ({ file_path }))).map(file => ({
               requirement_id: d.requirement_id,
               ...(d.application_document_files?.length ? { branch_key: file.business_branches?.branch_key ?? null } : {}),
+              unit_identifier: file.unit_identifier,
               file_path: file.file_path,
               file_name: file.file_path.split('/').pop(),
             })))
@@ -620,8 +657,10 @@ const getAssessmentForApplicant = async (req, res, next) => {
         penalty_amount,
         penalty_reason,
         created_at,
+        calculation_context,
         assessment_line_items (
           amount,
+          computation,
           fee_types (name, computation_basis, percentage_of_id, percentage_value, id)
         )
       `)
@@ -657,9 +696,9 @@ const getAssessmentForApplicant = async (req, res, next) => {
     for (const item of assessment.assessment_line_items) {
       const feeName = item.fee_types?.name || 'Unknown Fee';
       const amount = Number(item.amount);
-      let computation = '';
+      let computation = item.computation;
 
-      if (feeName === "Mayor's Permit Fee") {
+      if (!computation && feeName === "Mayor's Permit Fee") {
         // Find best match in fee_schedule_items
         let matchedCategory = '';
         let matchedBusinessType = '';
@@ -687,13 +726,13 @@ const getAssessmentForApplicant = async (req, res, next) => {
         } else {
           computation = `Fixed — Revenue Code default (₱500.00)`;
         }
-      } else if (feeName === 'Business Tax') {
+      } else if (!computation && feeName === 'Business Tax') {
         computation = `Based on Gross Sales (₱${totalGrossSales.toLocaleString(undefined, { minimumFractionDigits: 2 })})`;
-      } else if (feeName === 'Fire Safety Inspection Fee') {
+      } else if (!computation && feeName === 'Fire Safety Inspection Fee') {
         computation = `10% of Mayor's Permit Fee (₱${mpAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })})`;
-      } else if (item.fee_types?.computation_basis === 'Fixed') {
+      } else if (!computation && item.fee_types?.computation_basis === 'Fixed') {
         computation = 'Fixed municipal fee';
-      } else {
+      } else if (!computation) {
         computation = 'Computed fee';
       }
 
@@ -733,6 +772,7 @@ const getAssessmentForApplicant = async (req, res, next) => {
         penalty_amount: penaltyAmount,
         penalty_reason: assessment.penalty_reason || null,
         assessed_at: assessment.created_at,
+        apartment_clearances: assessment.calculation_context?.apartment_clearances || [],
         line_items,
         special_notes
       }
@@ -773,7 +813,7 @@ async function readApprovedBusinesses(taxpayerId, supabaseAdmin) {
     const { application, permit } = candidates[0];
     const daysToExpiry = (Date.parse(permit.expires_at) - now) / 86400000;
     const pending = (applications || []).filter(app => Number(app.type_id) === 2 &&
-      ![STATUSES.COMPLETED, STATUSES.RETURNED].includes(app.status))
+      ![STATUSES.COMPLETED, STATUSES.RETURNED, STATUSES.CANCELLED].includes(app.status))
       .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
     const activities = (application.application_activities || []).slice().sort((a, b) => a.id - b.id);
     const branches = (business_branches || []).slice()
@@ -862,18 +902,25 @@ const getBusinessRenewalData = async (req, res, next) => {
 
     const latestAppNo = latestPermit?.application_no;
     let activities = [];
+    let apartmentClearances = [];
     if (latestAppNo) {
-      const { data: acts } = await supabaseAdmin
+      const [activityResult, clearanceResult] = await Promise.all([supabaseAdmin
         .from('application_activities')
         .select('id, activity_id, branch_id, capitalization, gross_sales_prev_year, metric_count, psic_code, business_activities(id, name, psic_code)')
-        .eq('application_no', latestAppNo);
-      activities = acts || [];
+        .eq('application_no', latestAppNo), supabaseAdmin
+        .from('application_document_files')
+        .select('branch_id, unit_identifier')
+        .eq('application_no', latestAppNo)
+        .order('position')]);
+      activities = activityResult.data || [];
+      apartmentClearances = clearanceResult.data || [];
     }
 
     const branchesWithActivities = (branches || []).map(b => {
       const branchActs = activities.filter(a => a.branch_id === b.branch_id || (!a.branch_id && b.is_main));
       return {
         ...b,
+        apartment_units: apartmentClearances.filter(file => file.unit_identifier && file.branch_id === b.branch_id).map(file => file.unit_identifier),
         activities: branchActs.map(a => ({
           activity_id: a.activity_id,
           name: a.business_activities?.name,

@@ -93,6 +93,7 @@ const mockDatabase = {
   },
   async rpc(name, payload) {
     rpcCalls.push({ name, payload });
+    if (name === 'cancel_application') return { data: 'Requested', error: null };
     const orNumber = payload.p_decision === 'Verified' ? 'OR-2026-000001' : null;
     return { data: {
       application_no: appNo, or_number: orNumber,
@@ -136,6 +137,7 @@ stub('../src/middlewares/auth.middleware', {
 
 const { errorHandler } = require('../src/middlewares/error.middleware');
 const treasuryRoutes = require('../src/routes/treasury.routes');
+const applicationRoutes = require('../src/routes/application.routes');
 const adminRoutes = require('../src/routes/admin.routes');
 const bploRoutes = require('../src/routes/bplo.routes');
 
@@ -144,6 +146,7 @@ const { authenticate } = require('../src/middlewares/auth.middleware');
 const app = express();
 app.use(express.json());
 app.use('/api/treasury', treasuryRoutes);
+app.use('/api/applications', applicationRoutes);
 app.use('/api/admin', authenticate, adminRoutes);
 app.use('/api/bplo', authenticate, bploRoutes);
 app.use(errorHandler);
@@ -195,6 +198,24 @@ test('Cashier can fetch pending deposit slips with signed preview URLs', async (
   assert.ok(res.body.data[0].proof_url.includes('proof-of-payments'));
   assert.deepEqual(res.body.data[0].line_items,[{ name:'Business Tax', amount:2500 }]);
   assert.equal((await request('/api/treasury/payments/pending-proofs/count')).body.data.count,1);
+});
+
+test('only Treasury records a short payment and only the applicant requests cancellation', async () => {
+  const shortPath = `/api/treasury/payments/${txId}/short-proof`;
+  const cancelPath = `/api/applications/${appNo}/cancel`;
+  const proof = { proof_revision: 1, amount_received: '700.25' };
+  const cancellation = { action: 'request', reason: 'Business plans changed' };
+  assert.equal((await request(shortPath, 'PUT', proof, 'Applicant')).status, 403);
+  assert.equal((await request(shortPath, 'PUT', { ...proof, amount_received: '1.111' })).status, 400);
+  assert.equal((await request(cancelPath, 'POST', cancellation)).status, 403);
+  assert.equal(rpcCalls.length, 0);
+  assert.equal((await request(shortPath, 'PUT', proof)).status, 200);
+  assert.equal((await request(cancelPath, 'POST', cancellation, 'Applicant')).body.data.outcome, 'Requested');
+  assert.deepEqual(rpcCalls, [
+    { name: 'record_short_payment', payload: { p_transaction_id: txId, p_actor: officerUserId, p_revision: 1, p_amount: '700.25' } },
+    { name: 'cancel_application', payload: { p_application_no: appNo, p_actor: officerUserId, p_reason: cancellation.reason, p_expected_action: 'request' } },
+  ]);
+  assert.equal(sentEmails.length, 0);
 });
 
 test('Treasury verification sends one guarded decision and retry suppresses duplicate emails', async () => {

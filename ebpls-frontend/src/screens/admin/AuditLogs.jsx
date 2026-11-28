@@ -16,6 +16,8 @@ const ACTION_STYLES = {
   APPLICATION_VERIFIED: 'bg-zinc-200 text-zinc-700 ring-1 ring-zinc-300',
   APPLICATION_RETURNED: 'bg-zinc-800 text-zinc-100',
   APPLICATION_STATUS_UPDATED: 'bg-zinc-100 text-zinc-600 ring-1 ring-zinc-200',
+  APPLICANT_RECORD_VIEWED: 'bg-zinc-100 text-zinc-600 ring-1 ring-zinc-200',
+  APPLICANT_DOCUMENT_VIEWED: 'bg-zinc-100 text-zinc-600 ring-1 ring-zinc-200',
   FEE_ASSESSED: 'bg-zinc-200 text-zinc-700 ring-1 ring-zinc-300',
   FEE_OVERRIDE: 'bg-zinc-100 text-zinc-500 ring-1 ring-zinc-200',
   OTC_PAYMENT_RECORDED: 'bg-zinc-900 text-white',
@@ -176,7 +178,7 @@ const AuditLogs = () => {
                 </tr>
               ) : (
                 logs.map((log) => (
-                  <tr key={log.id} className="transition-colors duration-200 hover:bg-zinc-50 motion-reduce:transition-none">
+                  <tr key={log.log_id} className="transition-colors duration-200 hover:bg-zinc-50 motion-reduce:transition-none">
                     <td className="px-5 py-3.5 font-mono text-[11px] whitespace-nowrap text-zinc-600 tabular-nums">
                       {new Date(log.created_at).toLocaleString()}
                     </td>

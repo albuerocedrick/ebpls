@@ -36,7 +36,8 @@ export const useApplicationStatus = (appId) => {
       setResult({ appId, revision, data: latestData, error });
       if (
         latestData?.status === STATUSES.PAYMENT_PROCESSING ||
-        latestData?.status === STATUSES.PAYMENT_VERIFICATION_PENDING
+        latestData?.status === STATUSES.PAYMENT_VERIFICATION_PENDING ||
+        latestData?.cancellation?.amount_received != null
       ) {
         timer = setTimeout(fetchStatus, POLLING_INTERVAL_MS);
       }
