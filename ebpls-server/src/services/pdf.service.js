@@ -8,6 +8,7 @@
 // =================================================================
 
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
+const { renderUploadedTemplate } = require('./document-template.service');
 
 // -----------------------------------------------------------------
 // SHARED HELPERS
@@ -237,8 +238,43 @@ function permitLines(value, font, size, maxWidth) {
   return lines;
 }
 
-async function generatePermitPDF(data) {
+async function permitTemplateValues(data, fields) {
+  const values = {
+    PERMIT_NO: data.permitNo, APPLICATION_NO: data.applicationNo, BUSINESS_NAME: data.businessName,
+    TRADE_NAME: data.tradeName, OWNER_NAME: data.ownerName, BUSINESS_ADDRESS: data.address,
+    DATE_ISSUED: formatDate(data.issuedAt, 'Asia/Manila'), EXPIRY_DATE: formatDate(data.expiresAt, 'Asia/Manila'),
+    LINES_OF_BUSINESS: data.activities?.join('\n') || 'General Business',
+    MAYOR_NAME: data.issuedBy,
+  };
+  const { supabaseAdmin } = require('../config/supabase');
+  const signatoryKeys = ['MAYOR_NAME', 'BPLO_CHIEF_NAME'].filter(name => fields.has(name));
+  if (signatoryKeys.length) {
+    const { data: settings, error } = await supabaseAdmin.from('system_settings').select('key,value').in('key', signatoryKeys);
+    if (error) throw error;
+    for (const setting of settings || []) {
+      if (setting.value?.trim()) values[setting.key] = setting.value;
+    }
+  }
+  if (fields.has('OR_NUMBER') || fields.has('AMOUNT_PAID')) {
+    const { data: payment, error } = await supabaseAdmin.from('assessments')
+      .select('transactions(or_number,amount_due,verification_status)')
+      .eq('application_no', data.applicationNo).maybeSingle();
+    if (error) throw error;
+    const receipt = [payment?.transactions].flat().find(transaction => transaction?.verification_status === 'Verified' && transaction.or_number);
+    if (receipt) {
+      values.OR_NUMBER = receipt.or_number;
+      values.AMOUNT_PAID = formatCurrency(receipt.amount_due);
+    }
+  }
+  return values;
+}
+
+async function generatePermitPDF(data, { useUploadedTemplate = false } = {}) {
   if (data.layoutVersion === 1) return generateLegacyPermitPDF(data);
+  if (useUploadedTemplate) {
+    const uploaded = await renderUploadedTemplate('business-permit', fields => permitTemplateValues(data, fields));
+    if (uploaded) return uploaded;
+  }
 
   const pdf = await PDFDocument.create();
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
@@ -358,6 +394,13 @@ const appendPenaltyLine = (data) => {
   return hasPenalty ? existing : [...existing, { name: 'Penalty', amount: Number(data.penaltyAmount || 0) }];
 };
 
+function templateFeeList(items, includeComputation = false) {
+  return items.map(item => {
+    const line = `${item.name || `Fee #${item.fee_type_id}`} - ${formatCurrency(item.amount)}`;
+    return includeComputation && item.computation ? `${line}\n${item.computation}` : line;
+  }).join('\n');
+}
+
 const drawAmountInWords = (page, font, boldFont, leftMargin, y, totalAmount) => {
   y -= 16;
   page.drawText('AMOUNT IN WORDS:', { x: leftMargin, y, size: 8, font: boldFont, color: COLORS.gray });
@@ -369,8 +412,19 @@ const drawAmountInWords = (page, font, boldFont, leftMargin, y, totalAmount) => 
   return y + 14;
 };
 
-const generateEResiboPDF = async (data) => {
+const generateEResiboPDF = async (data, { useUploadedTemplate = false } = {}) => {
   data = { ...data, lineItems: appendPenaltyLine(data) };
+  if (useUploadedTemplate) {
+    const uploaded = await renderUploadedTemplate('e-resibo', () => ({
+      OR_NUMBER: data.orNumber, APPLICATION_NO: data.applicationNo, BUSINESS_NAME: data.businessName,
+      PAYOR_NAME: data.ownerName, DATE: formatDate(data.paidAt, 'Asia/Manila'),
+      TOTAL_AMOUNT: formatCurrency(data.totalAmount), AMOUNT_IN_WORDS: amountToWords(data.totalAmount),
+      FEES_LIST: templateFeeList(data.lineItems), CASHIER_NAME: data.cashierName,
+      PAYMENT_METHOD: data.tenderedType, AMOUNT_TENDERED: formatCurrency(data.amountTendered),
+      CHANGE_AMOUNT: formatCurrency(data.changeAmount),
+    }));
+    if (uploaded) return uploaded;
+  }
   const pdfDoc = await PDFDocument.create();
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -454,8 +508,17 @@ const generateEResiboPDF = async (data) => {
  * @param {object} data - { applicationNo, businessName, ownerName, assessedAt, lineItems, totalAmount }
  * @returns {Promise<Buffer>}
  */
-const generateTOPPDF = async (data) => {
+const generateTOPPDF = async (data, { useUploadedTemplate = false } = {}) => {
   data = { ...data, lineItems: appendPenaltyLine(data) };
+  if (useUploadedTemplate) {
+    const uploaded = await renderUploadedTemplate('top', () => ({
+      APPLICATION_NO: data.applicationNo, BUSINESS_NAME: data.businessName,
+      OWNER_NAME: data.ownerName, DATE_ASSESSED: formatDate(data.assessedAt, 'Asia/Manila'),
+      TOTAL_FEE: formatCurrency(data.totalAmount), AMOUNT_IN_WORDS: amountToWords(data.totalAmount),
+      FEES_LIST: templateFeeList(data.lineItems, true), ASSESSOR_NAME: data.assessorName,
+    }));
+    if (uploaded) return uploaded;
+  }
   const pdfDoc = await PDFDocument.create();
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -546,7 +609,17 @@ const generateTOPPDF = async (data) => {
  * @param {object} data - { clearanceId, businessName, ownerName, barangay, address, issuedAt, processedBy }
  * @returns {Promise<Buffer>}
  */
-const generateBarangayClearancePDF = async (data) => {
+const generateBarangayClearancePDF = async (data, { useUploadedTemplate = false } = {}) => {
+  if (useUploadedTemplate) {
+    const uploaded = await renderUploadedTemplate('barangay-clearance', () => ({
+      CLEARANCE_NO: data.clearanceNo ?? data.clearanceId, APPLICATION_NO: data.applicationNo,
+      BUSINESS_NAME: data.businessName, OWNER_NAME: data.ownerName, BUSINESS_ADDRESS: data.address,
+      BARANGAY_NAME: data.barangay, BARANGAY_CAPTAIN: data.processedBy,
+      DATE_ISSUED: formatDate(data.issuedAt, 'Asia/Manila'),
+      EXPIRY_DATE: data.expiresAt ? formatDate(data.expiresAt, 'Asia/Manila') : undefined,
+    }));
+    if (uploaded) return uploaded;
+  }
   const pdfDoc = await PDFDocument.create();
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);

@@ -1,11 +1,14 @@
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const { PDFDocument } = require('pdf-lib');
 
 const officer = '11111111-1111-4111-8111-111111111111';
 let rpcCalls = [];
 let dbTables = {};
 let auditCalls = [];
+let auditFilters = [];
+let templateUploads = [];
 
 const mockDatabase = {
   from(table) {
@@ -15,7 +18,9 @@ const mockDatabase = {
     const builder = {
       select() { return this; },
       update(payload) { updating = true; updatePayload = payload; return this; },
-      eq(col, val) { selectedEq[col] = val; return this; },
+      eq(col, val) { selectedEq[col] = val; if (table === 'audit_logs') auditFilters.push(['eq', col, val]); return this; },
+      gte(col, val) { if (table === 'audit_logs') auditFilters.push(['gte', col, val]); return this; },
+      lt(col, val) { if (table === 'audit_logs') auditFilters.push(['lt', col, val]); return this; },
       neq() { return this; },
       order() { return this; },
       in() { return this; },
@@ -54,12 +59,21 @@ const mockDatabase = {
         if (table === 'roles') {
           return Promise.resolve({ data: dbTables.roles, error: null }).then(resolve, reject);
         }
+        if (table === 'audit_logs') {
+          return Promise.resolve({ data: [], count: 0, error: null }).then(resolve, reject);
+        }
         return Promise.resolve({ data: null, error: null }).then(resolve, reject);
       },
     };
     return builder;
   },
-  storage: { from() { return { async info() { return { data: { size: 1024, contentType: 'application/pdf' }, error: null }; } }; } },
+  storage: { from(bucket) { return {
+    async info() { return { data: { size: 1024, contentType: 'application/pdf' }, error: null }; },
+    async upload(path, buffer, options) {
+      templateUploads.push({ bucket, path, buffer, options });
+      return { data: { path }, error: null };
+    },
+  }; } },
   async rpc(name, payload) {
     rpcCalls.push({ name, payload });
     if (name === 'get_assessment_inputs') {
@@ -133,6 +147,8 @@ after(async () => {
 beforeEach(() => {
   rpcCalls = [];
   auditCalls = [];
+  auditFilters = [];
+  templateUploads = [];
   dbTables = {
     roles: [{ role_id: 1, role_name: 'Applicant' }, { role_id: 2, role_name: 'Admin' }, { role_id: 9, role_name: 'Super_Admin' }],
     applications: {
@@ -275,6 +291,46 @@ test('user management lists assignable roles for Admins', async () => {
   assert.equal(result.status, 200);
   assert.deepEqual(result.body.data.map(role => role.role_name), ['Applicant', 'Admin']);
   assert.equal((await request('/api/admin/roles', 'GET', null, 'BPLO_Officer')).status, 403);
+});
+
+test('audit filters combine Manila calendar dates with exact record and action values', async () => {
+  const path = '/api/admin/audit-logs';
+  const query = '?from_date=2026-11-29&to_date=2026-11-29&entity_type=applications&entity_id=APP-TEST-001&action=APPLICANT_RECORD_VIEWED';
+  assert.equal((await request(path + query, 'GET', null, 'BPLO_Officer')).status, 403);
+  const invalid = await request(path + '?from_date=2026-11-30&to_date=2026-11-29', 'GET', null, 'Admin');
+  assert.equal(invalid.status, 400);
+  assert.deepEqual(auditFilters, []);
+  const result = await request(path + query, 'GET', null, 'Admin');
+  assert.equal(result.status, 200);
+  assert.deepEqual(auditFilters, [
+    ['eq', 'action', 'APPLICANT_RECORD_VIEWED'], ['eq', 'entity_type', 'applications'], ['eq', 'entity_id', 'APP-TEST-001'],
+    ['gte', 'created_at', '2026-11-28T16:00:00.000Z'], ['lt', 'created_at', '2026-11-29T16:00:00.000Z'],
+  ]);
+});
+
+test('Document Builder validates fillable PDFs before replacing private templates', async () => {
+  const path = '/api/admin/document-templates';
+  assert.equal((await request(path, 'GET', null, 'BPLO_Officer')).status, 403);
+  const { body } = await request(path, 'GET', null, 'Admin');
+  const required = body.data.top.required;
+  assert.ok(required.includes('FEES_LIST'));
+
+  const document = await PDFDocument.create();
+  const page = document.addPage();
+  const form = document.getForm();
+  const upload = async () => {
+    const formData = new FormData();
+    formData.append('template', new Blob([await document.save()], { type: 'application/pdf' }), 'top.pdf');
+    return fetch(base + path + '/top', { method: 'POST', headers: { 'x-test-role': 'Admin' }, body: formData });
+  };
+  assert.equal((await upload()).status, 400);
+  assert.equal(templateUploads.length, 0);
+  for (const name of required) form.createTextField(name).addToPage(page);
+  assert.equal((await upload()).status, 200);
+  assert.equal(templateUploads[0].bucket, 'document-templates');
+  assert.equal(templateUploads[0].path, 'top.pdf');
+  assert.equal(templateUploads[0].options.upsert, true);
+  assert.equal(auditCalls.at(-1).action, 'DOCUMENT_TEMPLATE_UPLOADED');
 });
 
 test('GET /api/bplo/applications/:app_no returns tenancy, stalls, and location zone', async () => {

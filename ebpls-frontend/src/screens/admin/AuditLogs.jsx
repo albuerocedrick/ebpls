@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { ScrollText, Loader2, X } from 'lucide-react';
 import Select from '../../components/ui/Select';
+import Button from '../../components/ui/Button';
 import apiClient from '../../utils/apiClient';
 import { API_ENDPOINTS } from '../../utils/constants';
 import toast from 'react-hot-toast';
@@ -26,6 +27,10 @@ const ACTION_STYLES = {
 };
 
 const DEFAULT_ACTION_STYLE = 'bg-zinc-100 text-zinc-600 ring-1 ring-zinc-200';
+const EMPTY_RECORD_FILTERS = { from_date: '', to_date: '', entity_type: '', entity_id: '' };
+const auditTimestamp = new Intl.DateTimeFormat('en-PH', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila',
+});
 
 const getPaymentAmount = (log) => {
   if (!log) return null;
@@ -58,6 +63,8 @@ const AuditLogs = () => {
 
   const [filterAction, setFilterAction] = useState('');
   const [filterRole, setFilterRole] = useState('');
+  const [draftFilters, setDraftFilters] = useState(EMPTY_RECORD_FILTERS);
+  const [recordFilters, setRecordFilters] = useState(EMPTY_RECORD_FILTERS);
   
   // To view details
   const [selectedLog, setSelectedLog] = useState(null);
@@ -73,6 +80,9 @@ const AuditLogs = () => {
         const params = new URLSearchParams({ page, limit });
         if (filterAction) params.append('action', filterAction);
         if (filterRole) params.append('role', filterRole);
+        for (const [key, value] of Object.entries(recordFilters)) {
+          if (value) params.set(key, value);
+        }
 
         const res = await apiClient.get(`${API_ENDPOINTS.ADMIN_AUDIT_LOGS}?${params.toString()}`);
 
@@ -85,6 +95,9 @@ const AuditLogs = () => {
       } catch (err) {
         if (cancelled) return;
         console.error(err);
+        setLogs([]);
+        setTotalPages(1);
+        setTotalRecords(0);
         toast.error('Failed to load audit logs.');
       } finally {
         if (!cancelled) setLoading(false);
@@ -93,12 +106,19 @@ const AuditLogs = () => {
 
     fetchLogs();
     return () => { cancelled = true; };
-  }, [page, filterAction, filterRole]);
+  }, [page, filterAction, filterRole, recordFilters]);
 
   // Changing a filter resets to page 1, which the effect above picks up.
-  const handleFilterSubmit = (e) => {
-    e?.preventDefault();
+  const handleFilterSubmit = (event) => {
+    event.preventDefault();
+    setLoading(true);
+    setRecordFilters(Object.fromEntries(Object.entries(draftFilters).map(([key, value]) => [key, value.trim()])));
     setPage(1);
+  };
+
+  const updateDraft = (event) => {
+    const { name, value } = event.target;
+    setDraftFilters(previous => ({ ...previous, [name]: value }));
   };
 
   const getActionStyle = (action) => ACTION_STYLES[action] || DEFAULT_ACTION_STYLE;
@@ -118,12 +138,12 @@ const AuditLogs = () => {
       </div>
 
       <div className="flex flex-col items-end gap-4 md:flex-row">
-        <form onSubmit={handleFilterSubmit} className="flex flex-1 flex-wrap gap-3">
+        <form onSubmit={handleFilterSubmit} className="flex flex-1 flex-wrap items-end gap-3">
           <div className="w-64">
             <Select
               label="Action Type"
               value={filterAction}
-              onChange={(e) => { setFilterAction(e.target.value); setPage(1); }}
+              onChange={(e) => { setLoading(true); setFilterAction(e.target.value); setPage(1); }}
               size="sm"
             >
               <option value="">All Actions</option>
@@ -136,7 +156,7 @@ const AuditLogs = () => {
             <Select
               label="Actor Role"
               value={filterRole}
-              onChange={(e) => { setFilterRole(e.target.value); setPage(1); }}
+              onChange={(e) => { setLoading(true); setFilterRole(e.target.value); setPage(1); }}
               size="sm"
             >
               <option value="">All Roles</option>
@@ -147,6 +167,25 @@ const AuditLogs = () => {
               <option value="Applicant">Applicant</option>
             </Select>
           </div>
+          {[
+            { name: 'from_date', label: 'From date', type: 'date', max: draftFilters.to_date || undefined },
+            { name: 'to_date', label: 'Through date', type: 'date', min: draftFilters.from_date || undefined },
+            { name: 'entity_type', label: 'Record type', placeholder: 'applications' },
+            { name: 'entity_id', label: 'Record ID', placeholder: 'Application no. or record ID' },
+          ].map(({ label, name, ...attributes }) => <label key={name} className="flex min-w-36 flex-col gap-1 text-sm font-medium text-zinc-700">
+            {label}
+            <input name={name} value={draftFilters[name]} onChange={updateDraft} maxLength={50}
+              className="h-9 rounded-md border border-zinc-300 bg-white px-2.5 text-sm text-zinc-900" {...attributes} />
+          </label>)}
+          <Button type="submit" size="sm">Apply filters</Button>
+          <Button type="button" size="sm" variant="secondary" onClick={() => {
+            setLoading(true);
+            setDraftFilters(EMPTY_RECORD_FILTERS);
+            setRecordFilters({ ...EMPTY_RECORD_FILTERS });
+            setFilterAction('');
+            setFilterRole('');
+            setPage(1);
+          }}>Clear filters</Button>
         </form>
       </div>
 
@@ -180,7 +219,7 @@ const AuditLogs = () => {
                 logs.map((log) => (
                   <tr key={log.log_id} className="transition-colors duration-200 hover:bg-zinc-50 motion-reduce:transition-none">
                     <td className="px-5 py-3.5 font-mono text-[11px] whitespace-nowrap text-zinc-600 tabular-nums">
-                      {new Date(log.created_at).toLocaleString()}
+                      {auditTimestamp.format(new Date(log.created_at))}
                     </td>
                     <td className="px-5 py-3.5 text-xs">
                       <div className="font-medium text-zinc-900">{log.users?.email || 'System'}</div>
@@ -277,7 +316,7 @@ const AuditLogs = () => {
                     </div>
                     <div>
                       <span className="mb-1 block font-mono text-[10px] tracking-[0.12em] text-zinc-500 uppercase">Timestamp</span>
-                      <span className="font-mono text-[11px] text-zinc-600 tabular-nums">{new Date(selectedLog.created_at).toLocaleString()}</span>
+                      <span className="font-mono text-[11px] text-zinc-600 tabular-nums">{auditTimestamp.format(new Date(selectedLog.created_at))}</span>
                     </div>
                     {paymentAmount !== null && (
                       <div className="col-span-2 mt-2 border-t border-zinc-200 pt-3">

@@ -511,7 +511,7 @@ const generatePermitAndReceiptAttachments = async (applicationNo) => {
         expiresAt: permit.expires_at,
         layoutVersion: permit.layout_version ?? 1,
         issuedBy: 'Hon. Municipal Mayor',
-      });
+      }, { useUploadedTemplate: true });
     }
 
     // 6. Fetch assessment + line items + transaction for E-Resibo
@@ -552,7 +552,7 @@ const generatePermitAndReceiptAttachments = async (applicationNo) => {
         amountTendered: transaction.amount_tendered || 0,
         changeAmount: transaction.change_amount || 0,
         cashierName: transaction.users?.email || 'Treasury Officer',
-      });
+      }, { useUploadedTemplate: true });
     }
 
     const attachments = [];

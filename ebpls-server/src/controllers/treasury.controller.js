@@ -51,7 +51,7 @@ const finalizeAssessment = async (req, res, next) => {
 
     const { data: topAssessment } = await supabaseAdmin
       .from('assessments')
-      .select('id, total_amount, penalty_amount, penalty_reason, created_at, calculation_context, assessment_line_items ( fee_type_id, amount, computation, fee_types ( name ) )')
+      .select('id, total_amount, penalty_amount, penalty_reason, created_at, calculation_context, users!assessments_assessed_by_fkey(email), assessment_line_items ( fee_type_id, amount, computation, fee_types ( name ) )')
       .eq('application_no', app_no)
       .single();
 
@@ -75,8 +75,9 @@ const finalizeAssessment = async (req, res, next) => {
         apartmentClearances: topAssessment.calculation_context?.apartment_clearances,
         penaltyAmount: Number(topAssessment.penalty_amount || 0),
         penaltyReason: topAssessment.penalty_reason || null,
+        assessorName: topAssessment.users?.email || 'Municipal Treasury',
         totalAmount:   topAssessment.total_amount,
-      });
+      }, { useUploadedTemplate: true });
 
       dispatchEmail({
         triggerEvent:   EMAIL_TRIGGERS.TOP_GENERATED,

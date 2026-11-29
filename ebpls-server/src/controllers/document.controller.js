@@ -154,7 +154,7 @@ const getPermitPDF = async (req, res, next) => {
       expiresAt: permit.expires_at,
       layoutVersion: permit.layout_version ?? 1,
       issuedBy: 'Hon. Municipal Mayor',
-    });
+    }, { useUploadedTemplate: true });
 
     // 7. Audit
     await logAction({
@@ -257,7 +257,7 @@ const getEResiboPDF = async (req, res, next) => {
       amountTendered: transaction?.amount_tendered || 0,
       changeAmount: transaction?.change_amount || 0,
       cashierName: transaction?.users?.email || 'Treasury Officer',
-    });
+    }, { useUploadedTemplate: true });
 
     // 5. Audit
     await logAction({
@@ -315,6 +315,7 @@ const getTOPPDF = async (req, res, next) => {
       .from('assessments')
       .select(`
         id, total_amount, penalty_amount, penalty_reason, created_at, calculation_context,
+        users!assessments_assessed_by_fkey(email),
         assessment_line_items ( fee_type_id, amount, computation, fee_types ( name ) )
       `)
       .eq('application_no', app_no)
@@ -346,8 +347,9 @@ const getTOPPDF = async (req, res, next) => {
       apartmentClearances: assessment.calculation_context?.apartment_clearances,
       penaltyAmount: Number(assessment.penalty_amount || 0),
       penaltyReason: assessment.penalty_reason || null,
+      assessorName: assessment.users?.email || 'Municipal Treasury',
       totalAmount: assessment.total_amount,
-    });
+    }, { useUploadedTemplate: true });
 
     // 4. Audit
     await logAction({
@@ -385,7 +387,7 @@ const getBarangayClearancePDF = async (req, res, next) => {
         applications (
           application_no,
           businesses (
-            business_name, address_line1, barangay, city,
+            taxpayer_id, business_name, address_line1, barangay, city,
             taxpayers ( first_name, middle_name, last_name )
           )
         )
@@ -395,6 +397,11 @@ const getBarangayClearancePDF = async (req, res, next) => {
 
     if (clrErr || !clearance) {
       throw createError('Barangay clearance not found.', 404, ERROR_CODES.NOT_FOUND);
+    }
+
+    if (req.user.roleName === ROLES.APPLICANT &&
+        (!req.user.taxpayerId || clearance.applications?.businesses?.taxpayer_id !== req.user.taxpayerId)) {
+      throw createError('You do not own this application.', 403, ERROR_CODES.FORBIDDEN);
     }
 
     if (clearance.status !== 'Issued') {
@@ -411,13 +418,16 @@ const getBarangayClearancePDF = async (req, res, next) => {
     // 2. Generate PDF
     const pdfBuffer = await pdfService.generateBarangayClearancePDF({
       clearanceId: id,
+      clearanceNo: clearance.clearance_no,
+      applicationNo: clearance.application_no,
       businessName: biz?.business_name || 'Business',
       ownerName,
       barangay: biz?.barangay || 'Poblacion',
       address: `${biz?.address_line1 || ''}, ${biz?.barangay || ''}, ${biz?.city || 'Liliw'}, Laguna`,
       issuedAt: clearance.issued_at,
+      expiresAt: clearance.expires_at,
       processedBy: 'Punong Barangay',
-    });
+    }, { useUploadedTemplate: true });
 
     // 3. Audit
     await logAction({

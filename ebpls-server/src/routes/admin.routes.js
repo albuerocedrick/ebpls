@@ -11,9 +11,13 @@ const applicantRecords = require('../controllers/admin-applicant.controller');
 const { authenticate } = require('../middlewares/auth.middleware');
 const { authorize } = require('../middlewares/rbac.middleware');
 const { ROLES } = require('../utils/constants');
+const { createError } = require('../middlewares/error.middleware');
+const { MAX_TEMPLATE_BYTES } = require('../services/document-template.service');
 
 const router = express.Router();
-const upload = multer({ storage: multer.memoryStorage() });
+const uploadTemplate = multer({
+  storage: multer.memoryStorage(), limits: { fileSize: MAX_TEMPLATE_BYTES, files: 1 },
+}).single('template');
 
 // Access control: Require authentication, then route by role
 router.use(authenticate);
@@ -29,7 +33,10 @@ router.use((req, res, next) => {
  * @desc    Upload a PDF document template.
  * @access  Admin
  */
-router.post('/document-templates/:type', upload.single('template'), adminController.uploadDocumentTemplate);
+router.get('/document-templates', adminController.getDocumentTemplateFields);
+router.post('/document-templates/:type', (req, res, next) => uploadTemplate(req, res, error => {
+  next(error?.code === 'LIMIT_FILE_SIZE' ? createError('Upload a PDF up to 5 MB.', 413) : error);
+}), adminController.uploadDocumentTemplate);
 
 /**
  * @route   GET /api/admin/email-logs

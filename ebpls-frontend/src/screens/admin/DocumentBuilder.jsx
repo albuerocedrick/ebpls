@@ -1,46 +1,56 @@
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { FileText, Upload, CheckCircle2, AlertCircle } from 'lucide-react';
 import Button from '../../components/ui/Button';
 import { apiClient } from '../../utils/apiClient';
 import toast from 'react-hot-toast';
+
+const templateEndpoint = '/api/admin/document-templates';
 
 const TEMPLATES = [
   { 
     id: 'business-permit', 
     name: 'Business Permit', 
     description: 'Official permit issued upon payment completion.',
-    placeholders: ['BUSINESS_NAME', 'OWNER_NAME', 'BUSINESS_ADDRESS', 'MAYOR_NAME', 'BPLO_CHIEF_NAME', 'OR_NUMBER', 'AMOUNT_PAID', 'DATE_ISSUED', 'EXPIRY_DATE', 'QR_CODE']
   },
   { 
     id: 'e-resibo', 
     name: 'E-Resibo (Official Receipt)', 
-    description: 'Electronic official receipt per OTC transaction.',
-    placeholders: ['OR_NUMBER', 'PAYOR_NAME', 'BUSINESS_NAME', 'DATE', 'TOTAL_AMOUNT', 'AMOUNT_IN_WORDS', 'CASHIER_NAME', 'FEES_LIST']
+    description: 'Official receipt for a confirmed payment.',
   },
   { 
     id: 'top', 
     name: 'Tax Order of Payment (TOP)', 
     description: 'Pre-payment fee breakdown document issued by Treasury.',
-    placeholders: ['APPLICATION_NO', 'BUSINESS_NAME', 'OWNER_NAME', 'DATE_ASSESSED', 'TOTAL_FEE', 'FEES_LIST', 'ASSESSOR_NAME']
   },
   { 
     id: 'barangay-clearance', 
     name: 'Barangay Clearance', 
-    description: 'Clearance document issued by the Barangay Officer.',
-    placeholders: ['BUSINESS_NAME', 'OWNER_NAME', 'BUSINESS_ADDRESS', 'BARANGAY_NAME', 'BARANGAY_CAPTAIN', 'DATE_ISSUED', 'OR_NUMBER', 'AMOUNT_PAID']
+    description: 'PDF for existing barangay-issued clearances.',
   },
 ];
 
 const DocumentBuilder = () => {
   const [activeTemplateId, setActiveTemplateId] = useState(TEMPLATES[0].id);
   const [uploadingId, setUploadingId] = useState(null);
+  const [templateFields, setTemplateFields] = useState(null);
+  const [fieldsError, setFieldsError] = useState('');
   const fileInputRef = useRef(null);
 
   const activeTemplate = TEMPLATES.find(t => t.id === activeTemplateId);
+  const fields = templateFields?.[activeTemplateId];
+
+  useEffect(() => {
+    const request = new AbortController();
+    apiClient.get(templateEndpoint, { signal: request.signal })
+      .then(response => { if (!request.signal.aborted) setTemplateFields(response.data); })
+      .catch(error => { if (!request.signal.aborted) setFieldsError(error.message); });
+    return () => request.abort();
+  }, []);
 
   const handleFileUpload = async (event, templateId) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    event.target.value = '';
     if (file.type !== 'application/pdf') { toast.error('Please upload a valid PDF file.'); return; }
     if (file.size > 5 * 1024 * 1024) { toast.error('File size must be less than 5MB.'); return; }
 
@@ -48,7 +58,7 @@ const DocumentBuilder = () => {
     try {
       const formData = new FormData();
       formData.append('template', file);
-      await apiClient.post(`/api/admin/document-templates/${templateId}`, formData);
+      await apiClient.post(`${templateEndpoint}/${templateId}`, formData);
       toast.success(`${TEMPLATES.find(t => t.id === templateId).name} template uploaded!`);
     } catch (error) {
       toast.error(error.message || 'Failed to upload template.');
@@ -64,7 +74,7 @@ const DocumentBuilder = () => {
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">Document Builder</h1>
         <p className="text-sm text-gray-500 mt-1">
-          Upload and configure PDF templates. Use the specified placeholders to inject dynamic data.
+          Upload a fillable PDF to use its layout for generated documents and email attachments where available.
         </p>
       </div>
 
@@ -133,16 +143,18 @@ const DocumentBuilder = () => {
             {/* Description */}
             <div className="px-6 py-4 border-b border-gray-50">
               <p className="text-xs text-gray-500 leading-relaxed">
-                Name your PDF form fields exactly as shown below. The system will inject dynamic values during generation.
+                Name your PDF text fields exactly as shown. Include every required field and leave room for long names and lists.
               </p>
             </div>
 
             {/* Placeholder List */}
             <div className="px-6 py-4 space-y-2">
-              {activeTemplate?.placeholders.map((ph, idx) => (
-                <div key={idx} className="flex items-center justify-between py-2 px-3 bg-gray-50 rounded-xl">
-                  <code className="text-xs font-mono font-semibold text-gray-900">{ph}</code>
-                  <span className="text-[10px] text-gray-400 uppercase tracking-wider font-bold">Auto-filled</span>
+              {fieldsError && <p role="alert" className="text-sm text-red-700">{fieldsError}</p>}
+              {!fields && !fieldsError && <p role="status" className="text-sm text-gray-500">Loading field names…</p>}
+              {fields && [...fields.required, ...fields.optional].map(name => (
+                <div key={name} className="flex items-center justify-between gap-2 rounded-xl bg-gray-50 px-3 py-2">
+                  <code className="break-all text-xs font-semibold text-gray-900">{name}</code>
+                  <span className="text-xs text-gray-600">{fields.required.includes(name) ? 'Required' : 'Optional'}</span>
                 </div>
               ))}
             </div>
@@ -152,7 +164,7 @@ const DocumentBuilder = () => {
               <div className="flex items-start gap-2.5">
                 <AlertCircle size={14} className="text-gray-400 shrink-0 mt-0.5" />
                 <p className="text-[11px] text-gray-500 leading-relaxed">
-                  Set PDF form fields to "Visible" and "Read-only" after flattening to prevent tampering.
+                  Generated documents use the built-in layout if the uploaded fields cannot fit the record’s values.
                 </p>
               </div>
             </div>

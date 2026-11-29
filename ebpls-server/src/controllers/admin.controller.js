@@ -11,6 +11,7 @@ const pdfService = require('../services/pdf.service');
 const { logAction, AUDIT_ACTIONS } = require('../services/audit.service');
 const { parseZoningMasterData } = require('../utils/zoning.schemas');
 const { parseAssessmentConfig } = require('../utils/assessment-config.schemas');
+const { TEMPLATE_BUCKET, TEMPLATE_FIELDS, validateDocumentTemplate } = require('../services/document-template.service');
 
 let cachedHealthData = null;
 let lastFetchTime = 0;
@@ -590,6 +591,10 @@ const deleteMasterData = async (req, res, next) => {
 const AuditLogQuerySchema = z.object({
   role: z.string().optional(),
   action: z.string().optional(),
+  from_date: z.iso.date().optional(),
+  to_date: z.iso.date().optional(),
+  entity_type: z.string().trim().min(1).max(50).optional(),
+  entity_id: z.string().trim().min(1).max(50).optional(),
   page: z.preprocess((val) => Number(val) || 1, z.number().int().min(1)),
   limit: z.preprocess((val) => Number(val) || 50, z.number().int().min(1).max(100))
 });
@@ -602,7 +607,10 @@ const AuditLogQuerySchema = z.object({
 const getAuditLogs = async (req, res, next) => {
   try {
     const query = AuditLogQuerySchema.parse(req.query);
-    const { role, action, page, limit } = query;
+    const { role, action, from_date, to_date, entity_type, entity_id, page, limit } = query;
+    if (from_date && to_date && from_date > to_date) {
+      throw createError('Start date must be on or before the end date.', 400, ERROR_CODES.VALIDATION_ERROR);
+    }
     const offset = (page - 1) * limit;
 
     let selectString = '*, users(email, roles(role_name))';
@@ -616,9 +624,18 @@ const getAuditLogs = async (req, res, next) => {
 
     if (action) queryBuilder = queryBuilder.eq('action', action);
     if (role) queryBuilder = queryBuilder.eq('users.roles.role_name', role);
+    if (entity_type) queryBuilder = queryBuilder.eq('entity_type', entity_type);
+    if (entity_id) queryBuilder = queryBuilder.eq('entity_id', entity_id);
+    if (from_date) queryBuilder = queryBuilder.gte('created_at', new Date(`${from_date}T00:00:00+08:00`).toISOString());
+    if (to_date) {
+      const nextManilaMidnight = new Date(`${to_date}T00:00:00+08:00`);
+      nextManilaMidnight.setUTCDate(nextManilaMidnight.getUTCDate() + 1);
+      queryBuilder = queryBuilder.lt('created_at', nextManilaMidnight.toISOString());
+    }
 
     const { data, count, error } = await queryBuilder
       .order('created_at', { ascending: false })
+      .order('log_id', { ascending: false })
       .range(offset, offset + limit - 1);
 
     if (error) throw createError(`Failed to fetch audit logs: ${error.message}`, 500);
@@ -641,11 +658,9 @@ const getAuditLogs = async (req, res, next) => {
   }
 };
 
-/**
- * POST /api/admin/document-templates/:type
- * @desc Upload a document template PDF.
- * @access Admin
- */
+const getDocumentTemplateFields = (_req, res) => res.json({ success: true, data: TEMPLATE_FIELDS });
+
+/** Upload a fillable PDF for the selected document type. */
 const uploadDocumentTemplate = async (req, res, next) => {
   try {
     const { type } = req.params;
@@ -655,11 +670,16 @@ const uploadDocumentTemplate = async (req, res, next) => {
     if (req.file.mimetype !== 'application/pdf') {
       return next(createError('Only PDF files are allowed.', 400));
     }
+    try {
+      await validateDocumentTemplate(type, req.file.buffer);
+    } catch (error) {
+      return next(createError(error.message, 400, ERROR_CODES.VALIDATION_ERROR));
+    }
 
     const fileName = `${type}.pdf`;
 
     const { data, error } = await supabaseAdmin.storage
-      .from('document-templates')
+      .from(TEMPLATE_BUCKET)
       .upload(fileName, req.file.buffer, {
         contentType: 'application/pdf',
         upsert: true
@@ -673,7 +693,7 @@ const uploadDocumentTemplate = async (req, res, next) => {
     // Audit Log
     await logAction({
       userId: req.user.userId,
-      action: 'DOCUMENT_TEMPLATE_UPLOADED',
+      action: AUDIT_ACTIONS.DOCUMENT_TEMPLATE_UPLOADED,
       entityType: 'document_templates',
       entityId: type,
       newValue: { fileName, size: req.file.size }
@@ -848,6 +868,7 @@ module.exports = {
   updateMasterData,
   deleteMasterData,
   getAuditLogs,
+  getDocumentTemplateFields,
   uploadDocumentTemplate,
   getJointInspectionListReport,
   runExpiryMonitor,
