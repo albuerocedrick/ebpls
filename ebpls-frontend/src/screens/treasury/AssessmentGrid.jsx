@@ -8,6 +8,8 @@ import useAuthStore from '../../store/authStore';
 import { validateDocumentFile } from '../../utils/uploadValidation';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
+import ApplicationCancellationNotice from '../../components/shared/ApplicationCancellationNotice';
+import { extractCancellationState } from '../../utils/cancellation';
 
 const currency = value => Number(value || 0).toLocaleString('en-PH', { style: 'currency', currency: 'PHP' });
 const inputClass = 'w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm focus:border-zinc-900 focus:outline-none';
@@ -118,11 +120,13 @@ export default function AssessmentGrid() {
   }
 
   if (loading) return <div className="flex h-64 items-center justify-center gap-3 text-sm text-zinc-500"><Loader2 className="animate-spin" size={22} />Loading Tax Order of Payment…</div>;
-  const status = assessment?.applications?.status;
+  const appInfo = assessment?.applications;
+  const { status, isCancelled, unresolvedShortPayment } = extractCancellationState(appInfo);
+  const isActionBlocked = isCancelled || Boolean(unresolvedShortPayment);
   const context = assessment?.calculation_context;
   const hasAutomaticAssessment = context?.version >= 3;
-  const canExempt = status === STATUSES.ASSESSED && hasAutomaticAssessment;
-  const canEditPenalty = status === STATUSES.ASSESSED || status === STATUSES.FOR_PAYMENT;
+  const canExempt = status === STATUSES.ASSESSED && hasAutomaticAssessment && !isActionBlocked;
+  const canEditPenalty = (status === STATUSES.ASSESSED || status === STATUSES.FOR_PAYMENT) && !isActionBlocked;
   const penaltyAmount = Number(assessment?.penalty_amount || 0);
   const items = assessment?.assessment_line_items || [];
   return (
@@ -133,13 +137,14 @@ export default function AssessmentGrid() {
         {assessment && <Badge status={status} />}
       </div>
       {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</p>}
+      <ApplicationCancellationNotice application={appInfo} />
       {!assessment ? <div className="rounded-lg border border-zinc-200 bg-white p-6 text-sm text-zinc-600">No assessment is available for this application. Fees are generated automatically when BPLO approves it. Older approved applications without a bill require an administrator's review.</div> : <>
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-zinc-200 bg-white p-6">
           <div><p className="text-xs uppercase tracking-wide text-zinc-500">Total amount due</p><p className="mt-2 font-mono text-3xl font-semibold text-zinc-900">{currency(assessment.total_amount)}</p></div>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" leftIcon={<Printer size={16} />} onClick={() => window.open(`${API_BASE_URL}/api/documents/top/${appNo}?token=${useAuthStore.getState().token}`, '_blank')}>Print TOP</Button>
-            {status === STATUSES.ASSESSED && <Button onClick={finalize} disabled={processing} isLoading={processing}>Finalize TOP</Button>}
-            {status === STATUSES.FOR_PAYMENT && <Button onClick={() => navigate(`/treasury/cashier?app=${appNo}`)} rightIcon={<ArrowRight size={16} />}>Record payment</Button>}
+            {status === STATUSES.ASSESSED && !isActionBlocked && <Button onClick={finalize} disabled={processing} isLoading={processing}>Finalize TOP</Button>}
+            {status === STATUSES.FOR_PAYMENT && !isActionBlocked && <Button onClick={() => navigate(`/treasury/cashier?app=${appNo}`)} rightIcon={<ArrowRight size={16} />}>Record payment</Button>}
           </div>
         </div>
         {context && <section className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-sm text-zinc-700">
@@ -151,6 +156,12 @@ export default function AssessmentGrid() {
             <p className="font-medium">{context.zone.name} · {Number(context.zone.fee_multiplier).toLocaleString('en-PH', { maximumFractionDigits: 4 })}× regulatory fee multiplier</p>
             <p className="mt-1">Declared capital: {currency(context.total_capital)} · Recommended floor: {currency(context.zone.min_capital_floor)}</p>
           </>}
+          {context.total_gross_sales != null && (
+            <p className="mt-2 text-xs text-zinc-600">
+              Declared preceding-year gross sales: <strong className="font-mono text-zinc-900">{currency(context.total_gross_sales)}</strong>
+              {context.business_tax_schedule?.effective_from && ` · Business Tax schedule effective ${context.business_tax_schedule.effective_from}`}
+            </p>
+          )}
           {context.warnings?.map((warning, index) => <p key={index} className="mt-2 flex gap-2 text-xs text-amber-800"><AlertCircle size={14} className="shrink-0" />{warning}</p>)}
           {context.apartment_clearances?.filter(clearance => !clearance.collect_with_permit).map(clearance => (
             <p key={clearance.branch_id} className="mt-2 text-xs">

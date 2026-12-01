@@ -54,6 +54,7 @@ const ApplicationExplorer = () => {
     [STATUSES.PAYMENT_FAILED]: 'bg-gray-100 text-gray-400 line-through',
     [STATUSES.ISSUED]: 'bg-gray-900 text-white',
     [STATUSES.RETURNED]: 'bg-gray-800 text-gray-200',
+    [STATUSES.CANCELLED]: 'bg-red-50 text-red-700',
   };
 
   return (

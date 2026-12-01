@@ -28,6 +28,7 @@ const STATUS_STYLES = {
   [APP_STATUS.FOR_PAYMENT]: { bg: 'bg-zinc-200', text: 'text-zinc-700', ring: 'ring-zinc-300' },
   [APP_STATUS.PAID]: { bg: 'bg-zinc-300', text: 'text-zinc-800', ring: 'ring-zinc-400' },
   [APP_STATUS.COMPLETED]: { bg: 'bg-zinc-900', text: 'text-white', ring: 'ring-zinc-900' },
+  [APP_STATUS.CANCELLED]: { bg: 'bg-red-50', text: 'text-red-700', ring: 'ring-red-200' },
   [APP_STATUS.PAYMENT_PROCESSING]: { bg: 'bg-zinc-100', text: 'text-zinc-600', ring: 'ring-zinc-200' },
   // Retirements
   [APP_STATUS.RETIREMENT_PENDING]: { bg: 'bg-surface', text: 'text-zinc-500', ring: 'ring-zinc-200' },

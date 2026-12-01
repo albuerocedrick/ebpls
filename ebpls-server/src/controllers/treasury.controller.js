@@ -129,7 +129,12 @@ const getAssessmentByApp = async (req, res, next) => {
       .from('assessments')
       .select(`
         *,
-        applications (status),
+        applications (
+          status,
+          cancelled_at,
+          cancellation_reason,
+          application_short_payments (amount_received, requested_at, requested_reason, resolved_at, resolution_note)
+        ),
         assessment_line_items (
           id,
           fee_type_id,

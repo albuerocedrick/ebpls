@@ -205,7 +205,7 @@ const getStatus = async (req, res, next) => {
         return_remarks,
         cancelled_at,
         cancellation_reason,
-        application_short_payments (amount_received, requested_at, resolved_at),
+        application_short_payments (amount_received, requested_at, requested_reason, resolved_at, resolution_note),
         permits (id),
         businesses!inner (
           taxpayer_id,
@@ -230,7 +230,11 @@ const getStatus = async (req, res, next) => {
 
     const assessment = Array.isArray(data.assessments) ? data.assessments[0] : data.assessments;
     const transactions = [assessment?.transactions].flat().filter(Boolean);
-    const shortPayment = [data.application_short_payments].flat().find(payment => payment && !payment.resolved_at);
+    const shortPayments = [data.application_short_payments].flat().filter(Boolean);
+    const shortPayment = shortPayments.find(payment => !payment.resolved_at);
+    const resolvedShortPayment = shortPayments
+      .filter(payment => payment.resolved_at)
+      .sort((a, b) => new Date(b.resolved_at) - new Date(a.resolved_at))[0];
     const paymentBlocksCancellation = transactions.some(transaction => transaction.or_number || transaction.paid_at ||
       ['Verified', 'Pending'].includes(transaction.verification_status));
     const permitIssued = [data.permits].flat().some(Boolean);
@@ -250,6 +254,7 @@ const getStatus = async (req, res, next) => {
           reason: data.cancellation_reason,
           requested_at: shortPayment?.requested_at ?? null,
           amount_received: shortPayment?.amount_received ?? null,
+          resolution_note: data.cancelled_at ? (resolvedShortPayment?.resolution_note ?? null) : null,
         },
         businesses: {
           business_name: data.businesses.business_name,
@@ -413,11 +418,17 @@ const getApplicationForEdit = async (req, res, next) => {
       metric_count: a.metric_count ? String(a.metric_count) : '',
     });
     const apartmentUnitsByBranch = new Map();
-    for (const file of (docRows || []).flatMap(row => row.application_document_files || [])) {
+    const orderedFiles = (docRows || [])
+      .flatMap(row => row.application_document_files || [])
+      .slice()
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+    for (const file of orderedFiles) {
       if (!file.unit_identifier) continue;
       const key = file.business_branches?.branch_key ?? 'main';
       const units = apartmentUnitsByBranch.get(key) || [];
-      units.push(file.unit_identifier);
+      if (!units.some(unit => unit.toLowerCase() === file.unit_identifier.toLowerCase())) {
+        units.push(file.unit_identifier);
+      }
       apartmentUnitsByBranch.set(key, units);
     }
     const branchIds = new Set((activities || []).map(a => a.branch_id).filter(Boolean));
@@ -656,10 +667,13 @@ const getAssessmentForApplicant = async (req, res, next) => {
         total_amount,
         penalty_amount,
         penalty_reason,
+        bmbe_exempt,
         created_at,
         calculation_context,
         assessment_line_items (
           amount,
+          base_amount,
+          is_business_tax,
           computation,
           fee_types (name, computation_basis, percentage_of_id, percentage_value, id)
         )
@@ -736,6 +750,11 @@ const getAssessmentForApplicant = async (req, res, next) => {
         computation = 'Computed fee';
       }
 
+      if (assessment.bmbe_exempt && (item.is_business_tax || feeName === 'Business Tax')) {
+        const baseLabel = item.base_amount != null ? ` (base PHP ${Number(item.base_amount).toFixed(2)})` : '';
+        computation = `${computation ? `${computation} · ` : ''}BMBE exempt${baseLabel}`;
+      }
+
       line_items.push({
         name: feeName,
         amount: amount,
@@ -771,6 +790,7 @@ const getAssessmentForApplicant = async (req, res, next) => {
         total_amount: Number(assessment.total_amount),
         penalty_amount: penaltyAmount,
         penalty_reason: assessment.penalty_reason || null,
+        bmbe_exempt: Boolean(assessment.bmbe_exempt),
         assessed_at: assessment.created_at,
         apartment_clearances: assessment.calculation_context?.apartment_clearances || [],
         line_items,

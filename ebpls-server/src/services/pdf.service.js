@@ -561,7 +561,7 @@ const generateTOPPDF = async (data, { useUploadedTemplate = false } = {}) => {
         for (const { door_count, rate_per_door, collect_with_permit } of data.apartmentClearances || []) {
           if (collect_with_permit) countsByRate.set(rate_per_door, (countsByRate.get(rate_per_door) || 0) + door_count);
         }
-        computation = [...countsByRate].map(([rate, count]) => `${count} door(s) × ${formatCurrency(rate)}`).join(' + ');
+        computation = [...countsByRate].map(([rate, count]) => `${count} door(s) × ${formatCurrency(rate)}`).join(' + ') || item.computation || '';
       }
       if (computation) {
         if (font.widthOfTextAtSize(computation, 7) > 350) computation = 'See the application fee breakdown for the full computation.';

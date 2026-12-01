@@ -21,6 +21,7 @@ const STATUS_CONFIG = {
   'Completed': 'bg-zinc-900 text-white',
   'Issued': 'bg-zinc-900 text-white',
   'Returned': 'bg-zinc-800 text-zinc-100',
+  'Cancelled': 'bg-red-50 text-red-700 ring-1 ring-red-200',
   'Payment Failed': 'bg-zinc-100 text-zinc-400 line-through ring-1 ring-zinc-200',
 };
 

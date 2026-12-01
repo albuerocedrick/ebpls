@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Button from '../ui/Button';
 import apiClient from '../../utils/apiClient';
+import { formatCancellationTimestamp } from '../../utils/cancellation';
 
 const formatAmount = amount => Number(amount).toLocaleString('en-PH', { style: 'currency', currency: 'PHP' });
 
@@ -30,8 +31,14 @@ export default function ApplicationCancellation({ applicationNo, details, amount
   }
 
   if (details?.cancelled_at) return <section className="space-y-2 rounded-lg border border-zinc-200 bg-white p-5">
-    <h2 className="font-semibold">Application cancelled</h2>
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <h2 className="font-semibold text-zinc-900">Application cancelled</h2>
+      <span className="text-xs text-zinc-500">{formatCancellationTimestamp(details.cancelled_at)}</span>
+    </div>
     <p className="text-sm text-zinc-600">{details.reason}</p>
+    {details.resolution_note && (
+      <p className="text-xs text-zinc-500">Treasury disposition: {details.resolution_note}</p>
+    )}
   </section>;
   if (!action && !hasShortPayment && !error) return null;
 

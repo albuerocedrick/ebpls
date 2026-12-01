@@ -80,36 +80,42 @@ const StatusTracker = () => {
   ];
   const isEligibleForCorrection = CORRECTION_ELIGIBLE_STATUSES.includes(currentStatus);
 
+  const trackedAssessment = Array.isArray(applicationData?.assessments)
+    ? applicationData.assessments[0]
+    : applicationData?.assessments;
+  const trackedAssessmentTotal = trackedAssessment?.total_amount ?? null;
+  const trackedPenaltyAmount = trackedAssessment?.penalty_amount ?? null;
+
   // Fetch assessment breakdown for payable or completed stages
   useEffect(() => {
-    if (appId && currentStatus) {
-      const breakdownStatuses = [
-        STATUSES.ASSESSED,
-        STATUSES.FOR_PAYMENT,
-        STATUSES.PAYMENT_VERIFICATION_PENDING,
-        STATUSES.PAYMENT_PROCESSING,
-        STATUSES.PAID,
-        STATUSES.COMPLETED
-      ];
-      
-      if (breakdownStatuses.includes(currentStatus) && !assessmentBreakdown && !isBreakdownLoading) {
-        const fetchAssessment = async () => {
-          try {
-            setIsBreakdownLoading(true);
-            const res = await apiClient.get(`/api/applications/${appId}/assessment`);
-            if (res.success) {
-              setAssessmentBreakdown(res.data);
-            }
-          } catch (err) {
-            console.error('Failed to fetch assessment breakdown', err);
-          } finally {
-            setIsBreakdownLoading(false);
-          }
-        };
-        fetchAssessment();
+    if (!appId || !currentStatus) return;
+    const breakdownStatuses = [
+      STATUSES.ASSESSED,
+      STATUSES.FOR_PAYMENT,
+      STATUSES.PAYMENT_VERIFICATION_PENDING,
+      STATUSES.PAYMENT_PROCESSING,
+      STATUSES.PAID,
+      STATUSES.COMPLETED
+    ];
+    if (!breakdownStatuses.includes(currentStatus)) return;
+
+    let cancelled = false;
+    const fetchAssessment = async () => {
+      try {
+        setIsBreakdownLoading(true);
+        const res = await apiClient.get(`/api/applications/${appId}/assessment`);
+        if (!cancelled && res.success) {
+          setAssessmentBreakdown(res.data);
+        }
+      } catch (err) {
+        if (!cancelled) console.error('Failed to fetch assessment breakdown', err);
+      } finally {
+        if (!cancelled) setIsBreakdownLoading(false);
       }
-    }
-  }, [appId, currentStatus, assessmentBreakdown, isBreakdownLoading]);
+    };
+    fetchAssessment();
+    return () => { cancelled = true; };
+  }, [appId, currentStatus, trackedAssessmentTotal, trackedPenaltyAmount]);
 
   // Fetch submitted payment proof metadata when pending verification
   useEffect(() => {

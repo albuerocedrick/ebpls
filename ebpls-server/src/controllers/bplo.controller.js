@@ -15,6 +15,14 @@ const { generatePresignedDownloadUrl } = require('../services/storage.service');
 const { dispatchEmail, EMAIL_TRIGGERS } = require('../services/email.service');
 const { getClearanceStatuses, clearancesComplete } = require('./regulatory.controller');
 
+const formatFileBranchNames = (files = [], paths = []) => {
+  const byPath = new Map(files.map(file => [file.file_path, [
+    file.business_branches?.branch_name,
+    file.unit_identifier ? `Door ${file.unit_identifier}` : null,
+  ].filter(Boolean).join(' · ')]));
+  return paths.map(path => byPath.get(path.trim()) ?? null);
+};
+
 // -----------------------------------------------------------------
 // SHARED HELPER: Resolve applicant contact info for email dispatch.
 // Follows the application → businesses → taxpayers → users chain.
@@ -303,6 +311,8 @@ const getApplicationDetails = async (req, res, next) => {
       .select(`
         application_no,
         status,
+        cancelled_at,
+        cancellation_reason,
         submitted_at,
         type_id,
         location_mismatch,
@@ -427,20 +437,15 @@ const getApplicationDetails = async (req, res, next) => {
       checklist.map(async (item) => {
         let signedUrl = null;
         let fileUrls = [];
-        const branchNamesByPath = new Map((item.application_document_files || []).map(file => [file.file_path, [
-          file.business_branches?.branch_name,
-          file.unit_identifier ? `Door ${file.unit_identifier}` : null,
-        ].filter(Boolean).join(' · ')]));
-        const fileBranchNames = [];
+        let fileBranchNames = [];
         const agencyCode = item.requirement_types?.regulatory_agency_code || null;
         if (!agencyCode && item.file_path) {
           try {
             const paths = item.file_path.split(',');
             for (const p of paths) {
-              const url = await generatePresignedDownloadUrl(p.trim());
-              fileUrls.push(url);
-              fileBranchNames.push(branchNamesByPath.get(p.trim()) ?? null);
+              fileUrls.push(await generatePresignedDownloadUrl(p.trim()));
             }
+            fileBranchNames = formatFileBranchNames(item.application_document_files || [], paths);
             if (fileUrls.length > 0) signedUrl = fileUrls[0];
           } catch (err) {
             // Non-fatal: log and continue without the URL
@@ -772,12 +777,27 @@ const getDocumentUrl = async (req, res, next) => {
     // Try to select file_path — may not exist if migration 018 hasn't been applied
     let filePath = null;
 
-    const { data: docRow, error: docError } = await supabaseAdmin
+    let docRow = null;
+    let docError = null;
+    const withFiles = await supabaseAdmin
       .from('doc_verifications')
-      .select('file_path,requirement_types(regulatory_agency_code)')
+      .select('file_path,requirement_types(regulatory_agency_code),application_document_files(file_path,unit_identifier,business_branches(branch_name))')
       .eq('application_no', applicationNo)
       .eq('requirement_id', parseInt(requirementId, 10))
       .single();
+
+    if (withFiles.error) {
+      const legacy = await supabaseAdmin
+        .from('doc_verifications')
+        .select('file_path,requirement_types(regulatory_agency_code)')
+        .eq('application_no', applicationNo)
+        .eq('requirement_id', parseInt(requirementId, 10))
+        .single();
+      docRow = legacy.data;
+      docError = legacy.error;
+    } else {
+      docRow = withFiles.data;
+    }
 
     if (docError) {
       // file_path column might not exist — try without it to confirm the row exists
@@ -812,11 +832,13 @@ const getDocumentUrl = async (req, res, next) => {
     for (const p of paths) {
       fileUrls.push(await generatePresignedDownloadUrl(p.trim()));
     }
+    const fileBranchNames = formatFileBranchNames(docRow.application_document_files || [], paths);
 
     return res.status(200).json(
       successResponse('Document URL generated successfully.', { 
         fileUrl: fileUrls[0] || null,
-        fileUrls: fileUrls
+        fileUrls: fileUrls,
+        fileBranchNames,
       })
     );
   } catch (err) {

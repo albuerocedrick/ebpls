@@ -1,5 +1,5 @@
 const { createError } = require('../middlewares/error.middleware');
-const money = value => Math.round(value * 100) / 100;
+const money = value => Math.round((value + value * 1e-12) * 100) / 100;
 const normalized = value => String(value || '').trim().toLowerCase();
 const APARTMENT_CLEARANCE_FEE = 'Barangay Clearance (Apartment Doors)';
 
@@ -122,7 +122,8 @@ function computeAssessment(source) {
       if (fee.percentage_value == null) warnings.push(`${fee.name} uses the existing 2% fallback; confirm the rate against the approved Revenue Code.`);
       base = money(basis * rate);
       amount = money(base * (isTax ? 1 : multiplier));
-      computation = `PHP ${basis.toFixed(2)} ${totalGrossSales > 0 ? 'gross sales' : 'capital'} × ${rate * 100}%${isTax ? '; no zone multiplier on business tax' : ` × zone ${multiplier}`}`;
+      const percentage = (rate * 100).toLocaleString('en-PH', { maximumFractionDigits: 4 });
+      computation = `PHP ${basis.toFixed(2)} ${totalGrossSales > 0 ? 'gross sales' : 'capital'} × ${percentage}%${isTax ? '; no zone multiplier on business tax' : ` × zone ${multiplier}`}`;
     } else throw createError(`Unsupported computation basis for ${fee.name}.`, 422);
     visiting.delete(fee.id);
     const item = { fee_type_id: fee.id, name: fee.name, amount: money(amount), base_amount: money(amount), unzoned_amount: money(base), is_business_tax: isTax, computation };

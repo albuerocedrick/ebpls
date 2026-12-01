@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import Button from '../../components/ui/Button';
 import Badge from '../../components/ui/Badge';
+import ApplicationCancellationNotice from '../../components/shared/ApplicationCancellationNotice';
+import { extractCancellationState } from '../../utils/cancellation';
 import apiClient from '../../utils/apiClient';
 import { ROUTES, STATUSES } from '../../utils/constants';
 
@@ -76,6 +78,10 @@ const CashierPOS = () => {
     }
   }, [appNo]);
 
+  const appInfo = assessment?.applications;
+  const { status: extractedStatus, isCancelled, unresolvedShortPayment } = extractCancellationState(appInfo);
+  const appStatus = extractedStatus || assessment?.status || STATUSES.FOR_PAYMENT;
+  const isOtcBlocked = appStatus !== STATUSES.FOR_PAYMENT || Boolean(unresolvedShortPayment);
   const totalDue = Number(assessment?.total_amount || 0);
   const changeAmount = Math.max(0, parseFloat(tendered || 0) - totalDue);
   const isInsufficient = parseFloat(tendered || 0) < totalDue && tendered !== '';
@@ -228,8 +234,17 @@ const CashierPOS = () => {
                     <p className="font-mono text-xs font-semibold text-zinc-500">REF: {appNo}</p>
                   </div>
                 </div>
-                <Badge status={assessment?.status || STATUSES.FOR_PAYMENT} />
+                <Badge status={appStatus} />
               </div>
+
+              <ApplicationCancellationNotice application={appInfo} />
+
+              {appStatus !== STATUSES.FOR_PAYMENT && !isCancelled && !unresolvedShortPayment && (
+                <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 flex items-center gap-2">
+                  <AlertCircle size={15} className="shrink-0" />
+                  <span>OTC payment is locked because application status is {appStatus}.</span>
+                </div>
+              )}
 
               {otcError && (
                 <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 flex items-center gap-2">
@@ -347,6 +362,7 @@ const CashierPOS = () => {
                   fullWidth
                   size="lg"
                   disabled={
+                    isOtcBlocked ||
                     isInsufficient ||
                     !tendered ||
                     (otcMethod === 'Manager Check' && (!checkDetails.number || !checkDetails.bank))

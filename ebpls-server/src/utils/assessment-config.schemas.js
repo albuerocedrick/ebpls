@@ -21,7 +21,16 @@ const schemas = {
 function parseAssessmentConfig(table, body, partial = false) {
   const schema = schemas[table];
   if (!schema) return body;
-  return (partial ? schema.partial() : schema).parse(body);
+  const parsed = (partial ? schema.partial() : schema).parse(body);
+  if (table === 'business_tax_schedules' && parsed.new_business_basis === 'Exempt'
+    && parsed.new_business_rate !== undefined && parsed.new_business_rate !== 0) {
+    throw new z.ZodError([{
+      code: 'custom',
+      path: ['new_business_rate'],
+      message: 'Exempt new businesses must use a rate of zero.',
+    }]);
+  }
+  return parsed;
 }
 
 module.exports = { parseAssessmentConfig };

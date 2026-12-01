@@ -38,6 +38,7 @@ import { Link, useNavigate, useParams, useLocation } from 'react-router-dom';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Badge from '../../components/ui/Badge';
+import ApplicationCancellationNotice from '../../components/shared/ApplicationCancellationNotice';
 import { apiClient } from '../../utils/apiClient';
 import { API_ENDPOINTS, ROUTES, APP_STATUS, REGULATORY_AGENCIES } from '../../utils/constants';
 import useUIStore, { TOAST_TYPE } from '../../store/UIStore';
@@ -386,6 +387,11 @@ const SplitScreenVerifier = () => {
         API_ENDPOINTS.BPLO_DOCUMENT_URL(appNo, requirementId)
       );
       const data = response.data || response;
+      if (data?.fileBranchNames?.length) {
+        setChecklist(prev => prev.map(entry => entry.requirementId === requirementId
+          ? { ...entry, fileBranchNames: data.fileBranchNames }
+          : entry));
+      }
       if (data?.fileUrls && data.fileUrls.length > 0) {
         setDocViewerUrls(data.fileUrls);
         setDocViewerIndex(0);
@@ -516,6 +522,11 @@ const SplitScreenVerifier = () => {
                 Required for: {item.conditionDescription.replace(/^(?:\s*required\s+for\s*:\s*)+/i, '')}
               </span>
             )}
+            {item.fileBranchNames?.some(Boolean) && (
+              <span className="text-[11px] text-zinc-500 mt-0.5 break-words">
+                {item.fileBranchNames.filter(Boolean).join(', ')}
+              </span>
+            )}
           </div>
 
           {/* View document button */}
@@ -588,8 +599,9 @@ const SplitScreenVerifier = () => {
             </span>
           )}
         </div>
-        <Badge status={APP_STATUS.UNDER_REVIEW} />
+        <Badge status={applicationData?.status || APP_STATUS.UNDER_REVIEW} />
       </div>
+      <ApplicationCancellationNotice application={applicationData} />
 
       {/* SPLIT-SCREEN LAYOUT */}
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 min-h-[640px]">

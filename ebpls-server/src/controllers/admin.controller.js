@@ -518,6 +518,12 @@ const updateMasterData = async (req, res, next) => {
       if (incomingIdentifier !== undefined && incomingIdentifier !== existing[idColumn]) {
         return next(createError('This lookup record is a core system dependency and its identifier cannot be modified.', 400));
       }
+      if (table === 'fee_types' && existing.name === 'Barangay Clearance (Apartment Doors)') {
+        const lockedFields = Object.keys(payload).filter(key => key !== 'description' && payload[key] !== existing[key]);
+        if (lockedFields.length) {
+          return next(createError('Configure apartment door rates and activation under Barangay Door Rates.', 400));
+        }
+      }
     }
     
     const incomingName = payload.name || payload.key;
@@ -556,9 +562,9 @@ const deleteMasterData = async (req, res, next) => {
       return next(createError(`Invalid master data table: ${table}`, 400));
     }
 
-    // Protection check for core lookup values
+    // Protection check for core lookup values and audit snapshot
     const idColumn = table === 'system_settings' ? 'key' : 'name';
-    const { data: existing } = await supabaseAdmin.from(table).select(idColumn).eq('id', id).single();
+    const { data: existing } = await supabaseAdmin.from(table).select('*').eq('id', id).single();
     
     if (existing && existing[idColumn] && PROTECTED_NAMES.includes(existing[idColumn])) {
       return next(createError('This lookup record is a core system dependency and cannot be deleted.', 400));
