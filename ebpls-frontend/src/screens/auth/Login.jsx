@@ -3,7 +3,7 @@
  * Sign-in form. Presentation only — the auth flow is unchanged.
  */
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { LogIn, Mail, Lock, ArrowRight } from 'lucide-react';
 import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
@@ -12,6 +12,7 @@ import useAuth from '../../hooks/useAuth';
 
 const Login = () => {
   const { login, isLoading } = useAuth();
+  const { state } = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
@@ -28,7 +29,7 @@ const Login = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!email || !password) return;
-    await login(email, password);
+    await login(email, password, state?.trackingCode);
   };
 
   return (

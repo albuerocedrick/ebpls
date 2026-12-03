@@ -205,6 +205,7 @@ const getStatus = async (req, res, next) => {
       .select(`
         status,
         updated_at,
+        public_tracking_code,
         return_remarks,
         cancelled_at,
         cancellation_reason,
@@ -246,6 +247,7 @@ const getStatus = async (req, res, next) => {
     const cancellationAction = cancellableStatuses.has(data.status) && !permitIssued && !paymentBlocksCancellation && !shortPayment?.requested_at
       ? (shortPayment ? 'request' : 'cancel') : null;
 
+    res.set('Cache-Control', 'no-store');
     return res.status(200).json({
       success: true,
       data: {
@@ -253,6 +255,7 @@ const getStatus = async (req, res, next) => {
         type: data.application_types?.name,
         status: data.status,
         last_updated: data.updated_at,
+        public_tracking_code: data.status === STATUSES.DRAFT ? null : data.public_tracking_code,
         return_remarks: data.return_remarks,
         cancellation: {
           action: cancellationAction,

@@ -12,10 +12,10 @@
  *          double-encoded and showed as mojibake in the panel.
  */
 
-import { Outlet, Navigate, Link } from 'react-router-dom';
+import { Outlet, Navigate, Link, useLocation } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import useAuthStore from '../store/authStore';
-import { ROUTES, ROLE_DASHBOARDS } from '../utils/constants';
+import { ROUTES, ROLES, ROLE_DASHBOARDS } from '../utils/constants';
 import logo from '../assets/logo.png';
 
 /** Three assurances, phrased as on the landing page. */
@@ -29,8 +29,12 @@ const AuthLayout = () => {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const user = useAuthStore((s) => s.user);
   const role = user?.roleName;
+  const { pathname, state } = useLocation();
 
   if (isAuthenticated) {
+    if (pathname === ROUTES.LOGIN && role === ROLES.APPLICANT && typeof state?.trackingCode === 'string') {
+      return <Navigate to={ROUTES.APPLICANT_STATUS} state={{ trackingCode: state.trackingCode }} replace />;
+    }
     const destination = ROLE_DASHBOARDS[role] ?? ROUTES.HOME;
     return <Navigate to={destination} replace />;
   }

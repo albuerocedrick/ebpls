@@ -13,7 +13,7 @@
  * inside the neutral palette.
  */
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { ArrowRight, Search } from "lucide-react";
 
 import { gsap } from "../../lib/gsap";
@@ -25,6 +25,7 @@ import {
 import { ROUTES } from "../../utils/constants";
 import { useScrollTo } from "../../lib/lenisContext";
 import liliwHall from "../../assets/events/liliw_municipal_hall.jpg";
+import TrackingStatusModal from "./TrackingStatusModal";
 
 /**
  * Two trust markers, set as a plain inline list rather than cards. Any more
@@ -44,7 +45,7 @@ export default function Hero() {
   const ruleRef = useRef(null);
 
   const [reference, setReference] = useState("");
-  const navigate = useNavigate();
+  const [activeTrackingCode, setActiveTrackingCode] = useState("");
   const scrollTo = useScrollTo();
 
   useEffect(() => {
@@ -119,12 +120,11 @@ export default function Hero() {
     };
   }, []);
 
-  /** Send a tracking reference to the status screen behind the login gate. */
   const handleTrack = (event) => {
     event.preventDefault();
     const value = reference.trim();
     if (!value) return;
-    navigate(`${ROUTES.LOGIN}?ref=${encodeURIComponent(value)}`);
+    setActiveTrackingCode(value);
   };
 
   // Lenis owns the scroll position, so hand the anchor to it. Offset matches
@@ -236,7 +236,7 @@ export default function Hero() {
               htmlFor="reference"
               className="block text-xs font-medium text-zinc-400"
             >
-              Track an existing application
+              Track an application
             </label>
             <div className="mt-2 flex items-center rounded-md border border-white/20 bg-white/5 pl-3 backdrop-blur-sm transition-colors duration-200 focus-within:border-white/45 focus-within:bg-white/10">
               <Search
@@ -248,7 +248,12 @@ export default function Hero() {
                 type="text"
                 value={reference}
                 onChange={(event) => setReference(event.target.value)}
-                placeholder="Application no. or BIN"
+                placeholder="Public tracking code"
+                required
+                maxLength={64}
+                spellCheck={false}
+                autoCapitalize="none"
+                autoComplete="off"
                 className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none"
               />
               <button
@@ -276,6 +281,9 @@ export default function Hero() {
           </ul>
         </div>
       </div>
+      {activeTrackingCode && (
+        <TrackingStatusModal code={activeTrackingCode} onClose={() => setActiveTrackingCode("")} />
+      )}
     </section>
   );
 }

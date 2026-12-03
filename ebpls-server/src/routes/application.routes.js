@@ -1,7 +1,8 @@
 // =================================================================
 // File: src/routes/application.routes.js
 // Purpose: Route definitions for the Applicant Module.
-// Policy:  Implicit Deny. Every route must be protected by authenticate.
+// Policy:  Public tracking exposes a limited status after a random-code lookup.
+//          All other routes require authentication.
 //          RBAC enforcement applied where specific roles are required.
 // =================================================================
 
@@ -17,6 +18,30 @@ const { ROLES }        = require('../utils/constants');
 const applicationController = require('../controllers/application.controller');
 const { getJointInspectionListReport } = require('../controllers/admin.controller');
 const { cancelApplication } = require('../controllers/cancellation.controller');
+const { lookupPublicStatus, resolveApplicantTrackingCode } = require('../controllers/application-tracking.controller');
+
+const trackingWindowMs = 60_000;
+const lookupAttempts = new Map();
+let trackingWindowEnds = 0;
+
+function limitPublicTracking(req, res, next) {
+  const now = Date.now();
+  if (now >= trackingWindowEnds) {
+    lookupAttempts.clear();
+    trackingWindowEnds = now + trackingWindowMs;
+  }
+  const attempts = lookupAttempts.get(req.ip) || 0;
+  res.set('Cache-Control', 'no-store');
+  if (attempts >= 20 || (!attempts && lookupAttempts.size >= 2_000)) {
+    return res.set('Retry-After', String(Math.ceil((trackingWindowEnds - now) / 1000)))
+      .status(429).json({ success: false, message: 'Too many tracking requests. Wait a minute and try again.' });
+  }
+  lookupAttempts.set(req.ip, attempts + 1);
+  next();
+}
+
+router.post('/track', limitPublicTracking, lookupPublicStatus);
+router.post('/track/resolve', authenticate, authorize(ROLES.APPLICANT), resolveApplicantTrackingCode);
 
 // -----------------------------------------------------------------
 // 1. DRAFT ROUTES (Autosave functionality)

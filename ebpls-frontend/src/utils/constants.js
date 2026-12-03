@@ -184,6 +184,8 @@ export const API_ENDPOINTS = Object.freeze({
   APPLICATIONS_SUBMIT: '/api/applications/uaf',
   APPLICATIONS_UPLOAD: '/api/applications/upload',
   APPLICATIONS_STATUS: (appNo) => `/api/applications/${appNo}/status`,
+  APPLICATIONS_PUBLIC_TRACK: '/api/applications/track',
+  APPLICATIONS_TRACK_RESOLVE: '/api/applications/track/resolve',
   APPLICATIONS_EDIT: (appNo) => `/api/applications/${appNo}/edit`,
   APPLICATIONS_BARANGAYS: '/api/applications/barangays',
   APPLICATIONS_LOOKUPS: '/api/applications/lookups',

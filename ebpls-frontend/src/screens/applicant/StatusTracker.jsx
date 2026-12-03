@@ -1,6 +1,7 @@
 import PaginatedList from '../../components/shared/PaginatedList';
 import { useState, useEffect, useRef } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams, Link } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import { 
   CheckCircle2, 
   Circle, 
@@ -10,6 +11,7 @@ import {
   FileText, 
   Loader2, 
   Download, 
+  Copy,
   Award, 
   Receipt,
   Banknote,
@@ -24,6 +26,7 @@ import StatusBadge from '../../components/shared/StatusBadge';
 import ProcedureGuide from '../../components/shared/ProcedureGuide';
 import { ROUTES, STATUSES, API_BASE_URL, API_ENDPOINTS } from '../../utils/constants';
 import apiClient from '../../utils/apiClient';
+import { resolveTrackedApplication } from '../../utils/applicationTracking';
 import useAuthStore from '../../store/authStore';
 import Button from '../../components/ui/Button';
 import useApplicationStatus from '../../hooks/useApplicationStatus';
@@ -47,10 +50,49 @@ const RELOCATION_STEPS = [
   { status: STATUSES.COMPLETED, label: 'Address Updated', desc: 'The approved address is recorded for your business branch.' },
 ];
 
-const StatusTracker = () => {
-  const [searchParams] = useSearchParams();
-  const appId = searchParams.get('id');
+function TrackedApplicationHandoff({ code }) {
+  const navigate = useNavigate();
+  const [error, setError] = useState('');
 
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function openApplication() {
+      try {
+        const destination = await resolveTrackedApplication(code, { signal: controller.signal });
+        if (!controller.signal.aborted) navigate(destination, { replace: true });
+      } catch (error) {
+        if (!controller.signal.aborted) setError(error.message);
+      }
+    }
+
+    openApplication();
+    return () => controller.abort();
+  }, [code, navigate]);
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-3 px-4 py-12 text-center text-sm">
+      {error ? (
+        <>
+          <p role="alert" className="text-red-700">{error}</p>
+          <Link to={ROUTES.APPLICANT_DASHBOARD} className="font-medium underline">Back to dashboard</Link>
+        </>
+      ) : <p role="status">Opening application details…</p>}
+    </div>
+  );
+}
+
+function StatusTracker() {
+  const [searchParams] = useSearchParams();
+  const { state } = useLocation();
+  const appId = searchParams.get('id');
+  if (!appId && typeof state?.trackingCode === 'string') {
+    return <TrackedApplicationHandoff key={state.trackingCode} code={state.trackingCode} />;
+  }
+  return <ApplicationStatus appId={appId} />;
+}
+
+const ApplicationStatus = ({ appId }) => {
   // Custom Hook (Handles data, status, loading, error, and background POLLING)
   const { data: applicationData, status: currentStatus, isLoading, error, refresh } = useApplicationStatus(appId);
   const isRelocation = applicationData?.type === 'Amendment';
@@ -437,6 +479,27 @@ const StatusTracker = () => {
             <StatusBadge status={currentStatus} size="md" />
           </div>
         </div>
+        {applicationData.public_tracking_code && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-white p-4">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-zinc-900">Public tracking code</p>
+              <code className="mt-1 block break-all text-xs text-zinc-700">{applicationData.public_tracking_code}</code>
+              <p className="mt-1 text-xs text-zinc-600">Enter this code in Track an application on the home page.</p>
+            </div>
+            <Button type="button" variant="outline" size="sm" leftIcon={<Copy size={14} aria-hidden="true" />}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(applicationData.public_tracking_code);
+                  toast.success('Tracking code copied.');
+                } catch {
+                  toast.error('Select and copy the tracking code.');
+                }
+              }}
+            >
+              Copy code
+            </Button>
+          </div>
+        )}
       </div>
 
       <ApplicationCancellation key={appId} applicationNo={appId} details={applicationData.cancellation}

@@ -46,7 +46,7 @@ const isMockMode = import.meta.env.VITE_MOCK_AUTH === 'true';
 
 /**
  * @returns {{
- *   login: (email: string, password: string) => Promise<void>,
+ *   login: (email: string, password: string, trackingCode?: string) => Promise<void>,
  *   register: ({ firstName: string, lastName: string, email: string, password: string }) => Promise<void>,
  *   forgotPassword: (email: string) => Promise<boolean>,
  *   logout: () => void,
@@ -65,7 +65,7 @@ function useAuth() {
   // login
   // =========================================
   const login = useCallback(
-    async (email, password) => {
+    async (email, password, trackingCode) => {
       setIsLoading(true);
       try {
         const response = isMockMode
@@ -74,7 +74,6 @@ function useAuth() {
 
         // The backend returns { success: true, message: '...', data: { accessToken, user: { userId, roleName, ... } } }
         const { user, accessToken } = response.data;
-
         // Map backend keys to what the store expects if needed,
         // but it's cleaner to just store exactly what the backend sends.
         setSession(
@@ -90,9 +89,10 @@ function useAuth() {
           type: TOAST_TYPE.SUCCESS,
         });
 
-        // Redirect to the role-appropriate dashboard.
-        const destination = ROLE_DASHBOARDS[user.roleName] ?? ROUTES.HOME;
-        navigate(destination, { replace: true });
+        // AuthLayout resumes tracking when the applicant signs in from a public result.
+        if (user.roleName !== ROLES.APPLICANT || typeof trackingCode !== 'string') {
+          navigate(ROLE_DASHBOARDS[user.roleName] ?? ROUTES.HOME, { replace: true });
+        }
       } catch (err) {
         addToast({
           message: err.message || 'Login failed. Please check your credentials.',

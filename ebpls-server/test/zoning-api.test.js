@@ -2,6 +2,9 @@ const { test, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const express = require('express');
+const { PGlite } = require('@electric-sql/pglite');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
 
 // Replace only external boundaries; exercise the real routes, controllers,
 // request schemas, error handler, and role guard without touching Supabase.
@@ -13,7 +16,7 @@ const supabaseAdmin = {
     const query = { table, steps: [] };
     queries.push(query);
     const builder = {};
-    for (const method of ['select', 'insert', 'update', 'delete', 'eq', 'in', 'not', 'order', 'single', 'maybeSingle']) {
+    for (const method of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'in', 'not', 'order', 'single', 'maybeSingle']) {
       builder[method] = (...args) => { query.steps.push([method, ...args]); return builder; };
     }
     builder.then = (resolve, reject) => {
@@ -69,9 +72,79 @@ async function request(url, { method = 'GET', body, role = 'Admin' } = {}) {
     headers: { 'Content-Type': 'application/json', ...(role ? { 'x-test-role': role } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return { status: res.status, body: await res.json() };
+  return { status: res.status, body: await res.json(), headers: res.headers };
 }
 const zone = { id: 1, name: 'Zone 1 (Prime Commercial)', foot_traffic_level: 'High', min_capital_floor: 50000, fee_multiplier: 1.25, is_active: true };
+const trackingCode = '3c60cba6-2e9a-4f4a-8dae-1859f80e1371';
+
+test('tracking migration gives existing and new applications distinct random codes without changing their timestamps', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      CREATE TABLE applications (application_no TEXT PRIMARY KEY, updated_at DATE NOT NULL DEFAULT '2026-11-01');
+      INSERT INTO applications (application_no) VALUES ('APP-EXISTING');
+    `);
+    const migration = readFileSync(join(__dirname, '../supabase/migrations/063_public_application_tracking.sql'), 'utf8');
+    await db.exec(migration);
+    await db.exec("INSERT INTO applications (application_no) VALUES ('APP-NEW')");
+    const { rows } = await db.query('SELECT public_tracking_code, updated_at::text AS updated_at FROM applications');
+    assert.equal(new Set(rows.map(row => row.public_tracking_code)).size, 2);
+    for (const row of rows) {
+      assert.match(row.public_tracking_code, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      assert.equal(row.updated_at, '2026-11-01');
+    }
+  } finally {
+    await db.close();
+  }
+});
+
+test('public tracking accepts random codes only and returns a minimal status response', async () => {
+  const route = '/api/applications/track';
+  for (const code of ['APP-2026-00123', 'BIN-2026-00052']) {
+    const response = await request(route, { method: 'POST', role: null, body: { code } });
+    assert.equal(response.status, 400);
+  }
+  assert.equal(queries.length, 0);
+  pending.push({ table: 'applications', data: {
+    status: 'Under Review',
+    updated_at: '2026-12-02T17:00:00Z',
+    regulatory_clearances: [
+      { agency_code: 'BFB', status: 'Pending', remarks: 'Private notes' },
+      { agency_code: 'MHO', status: 'Verified' },
+    ],
+    application_no: 'APP-001',
+    business_name: 'Private Shop',
+  } });
+  const response = await request(route, { method: 'POST', role: null, body: { code: ` ${trackingCode.toUpperCase()} ` } });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  assert.deepEqual(response.body.data, {
+    stage: 'Awaiting regulatory clearance',
+    offices: ['Bureau of Fire Protection'],
+    last_updated: 'December 3, 2026',
+  });
+  assert.deepEqual(queries[0].steps, [
+    ['select', 'status,updated_at,regulatory_clearances(agency_code,status)'],
+    ['eq', 'public_tracking_code', trackingCode],
+    ['neq', 'status', 'Draft'],
+    ['maybeSingle'],
+  ]);
+  pending.push({ table: 'applications' });
+  assert.equal((await request(route, { method: 'POST', role: null, body: { code: trackingCode } })).status, 404);
+});
+
+test('resolving a code to full details requires the applicant role and ownership', async () => {
+  const route = '/api/applications/track/resolve';
+  const lookup = role => request(route, { method: 'POST', role, body: { code: trackingCode } });
+  assert.equal((await lookup(null)).status, 401);
+  assert.equal((await lookup('Treasury_Officer')).status, 403);
+  assert.equal(queries.length, 0);
+  pending.push({ table: 'applications', data: { application_no: 'APP-001' } }, { table: 'applications' });
+  assert.deepEqual((await lookup('Applicant')).body.data, { application_no: 'APP-001' });
+  assert.ok(queries[0].steps.some(([method, column, value]) =>
+    method === 'eq' && column === 'businesses.taxpayer_id' && value === 'applicant-id'));
+  assert.equal((await lookup('Applicant')).status, 404);
+});
 
 test('an applicant can open the relocation form for their own business', async () => {
   const business = { business_id: 'sample-business', business_name: 'Sample Shop', is_retired: false };
