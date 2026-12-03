@@ -248,7 +248,7 @@ export default function Hero() {
                 type="text"
                 value={reference}
                 onChange={(event) => setReference(event.target.value)}
-                placeholder="Public tracking code"
+                placeholder="Tracking code, BIN, or APP number"
                 required
                 maxLength={64}
                 spellCheck={false}

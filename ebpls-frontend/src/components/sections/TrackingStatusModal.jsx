@@ -6,16 +6,18 @@ import useAuthStore from '../../store/authStore';
 import apiClient from '../../utils/apiClient';
 import { API_ENDPOINTS, ROLES, ROUTES } from '../../utils/constants';
 
+const signInClass = 'inline-flex items-center gap-2 rounded-md bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-zinc-800';
+
 export default function TrackingStatusModal({ code, onClose }) {
   const dialogRef = useRef(null);
   const navigate = useNavigate();
   const userRole = useAuthStore(state => state.user?.roleName);
+  const isBin = /^BIN-/i.test(code);
   const [result, setResult] = useState(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog.open) dialog.showModal();
-
     const controller = new AbortController();
 
     async function loadStatus() {
@@ -58,6 +60,7 @@ export default function TrackingStatusModal({ code, onClose }) {
         {result?.error && <p role="alert" className="text-sm text-red-700">{result.error}</p>}
         {result?.data && (
           <>
+            {isBin && <p className="mb-1 text-sm text-zinc-600">Latest submitted application for this BIN</p>}
             <h3 aria-live="polite" className="text-xl font-semibold leading-tight">{result.data.stage}</h3>
             <dl className="mt-5 grid gap-4 border-b border-zinc-200 pb-5 text-sm sm:grid-cols-2">
               <div>
@@ -80,7 +83,7 @@ export default function TrackingStatusModal({ code, onClose }) {
                 <Link
                   to={ROUTES.LOGIN}
                   state={{ trackingCode: code }}
-                  className="inline-flex items-center gap-2 rounded-md bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-zinc-800"
+                  className={signInClass}
                 >
                   Sign in to view full details <ArrowRight size={16} aria-hidden="true" />
                 </Link>

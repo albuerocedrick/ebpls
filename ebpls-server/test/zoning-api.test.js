@@ -16,7 +16,7 @@ const supabaseAdmin = {
     const query = { table, steps: [] };
     queries.push(query);
     const builder = {};
-    for (const method of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'in', 'not', 'order', 'single', 'maybeSingle']) {
+    for (const method of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'in', 'not', 'order', 'limit', 'single', 'maybeSingle']) {
       builder[method] = (...args) => { query.steps.push([method, ...args]); return builder; };
     }
     builder.then = (resolve, reject) => {
@@ -98,39 +98,59 @@ test('tracking migration gives existing and new applications distinct random cod
   }
 });
 
-test('public tracking accepts random codes only and returns a minimal status response', async () => {
+test('public tracking accepts a random code, an exact APP number, or a BIN and returns only the status summary', async () => {
   const route = '/api/applications/track';
-  for (const code of ['APP-2026-00123', 'BIN-2026-00052']) {
-    const response = await request(route, { method: 'POST', role: null, body: { code } });
-    assert.equal(response.status, 400);
-  }
+  const lookup = code => request(route, { method: 'POST', role: null, body: { code } });
+  const appNumber = 'APP-2026-00123';
+  const bin = 'BIN-2026-00052';
+  assert.equal((await lookup('APP-bad')).status, 400);
   assert.equal(queries.length, 0);
-  pending.push({ table: 'applications', data: {
+  const record = {
     status: 'Under Review',
     updated_at: '2026-12-02T17:00:00Z',
     regulatory_clearances: [
       { agency_code: 'BFB', status: 'Pending', remarks: 'Private notes' },
       { agency_code: 'MHO', status: 'Verified' },
     ],
-    application_no: 'APP-001',
+    application_no: appNumber,
     business_name: 'Private Shop',
-  } });
-  const response = await request(route, { method: 'POST', role: null, body: { code: ` ${trackingCode.toUpperCase()} ` } });
-  assert.equal(response.status, 200);
-  assert.equal(response.headers.get('Cache-Control'), 'no-store');
-  assert.deepEqual(response.body.data, {
+  };
+  const summary = {
     stage: 'Awaiting regulatory clearance',
     offices: ['Bureau of Fire Protection'],
     last_updated: 'December 3, 2026',
-  });
+  };
+  for (const code of [` ${trackingCode.toUpperCase()} `, appNumber.toLowerCase(), bin.toLowerCase()]) {
+    pending.push({ table: 'applications', data: record });
+    const response = await lookup(code);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    assert.deepEqual(response.body.data, summary);
+  }
   assert.deepEqual(queries[0].steps, [
     ['select', 'status,updated_at,regulatory_clearances(agency_code,status)'],
-    ['eq', 'public_tracking_code', trackingCode],
     ['neq', 'status', 'Draft'],
+    ['eq', 'public_tracking_code', trackingCode],
+    ['maybeSingle'],
+  ]);
+  assert.deepEqual(queries[1].steps, [
+    ['select', 'status,updated_at,regulatory_clearances(agency_code,status)'],
+    ['neq', 'status', 'Draft'],
+    ['eq', 'application_no', appNumber],
+    ['maybeSingle'],
+  ]);
+  assert.deepEqual(queries[2].steps, [
+    ['select', 'status,updated_at,regulatory_clearances(agency_code,status),businesses!inner(bin)'],
+    ['neq', 'status', 'Draft'],
+    ['eq', 'businesses.bin', bin],
+    ['order', 'submitted_at', { ascending: false, nullsFirst: false }],
+    ['order', 'created_at', { ascending: false }],
+    ['order', 'application_no', { ascending: false }],
+    ['limit', 1],
     ['maybeSingle'],
   ]);
   pending.push({ table: 'applications' });
-  assert.equal((await request(route, { method: 'POST', role: null, body: { code: trackingCode } })).status, 404);
+  assert.equal((await lookup('BIN-2026-00053')).status, 404);
 });
 
 test('resolving a code to full details requires the applicant role and ownership', async () => {
@@ -139,11 +159,56 @@ test('resolving a code to full details requires the applicant role and ownership
   assert.equal((await lookup(null)).status, 401);
   assert.equal((await lookup('Treasury_Officer')).status, 403);
   assert.equal(queries.length, 0);
-  pending.push({ table: 'applications', data: { application_no: 'APP-001' } }, { table: 'applications' });
-  assert.deepEqual((await lookup('Applicant')).body.data, { application_no: 'APP-001' });
+  pending.push({ table: 'applications', data: {
+    application_no: 'APP-001', status: 'Completed', updated_at: '2026-12-02T17:00:00Z',
+  } }, { table: 'applications' });
+  assert.equal((await lookup('Applicant')).body.data.application_no, 'APP-001');
   assert.ok(queries[0].steps.some(([method, column, value]) =>
     method === 'eq' && column === 'businesses.taxpayer_id' && value === 'applicant-id'));
   assert.equal((await lookup('Applicant')).status, 404);
+});
+
+test('applicants can track an exact APP number or the latest submitted application for their BIN', async () => {
+  const route = '/api/applications/track/resolve';
+  const lookup = (code, role = 'Applicant') => request(route, { method: 'POST', role, body: { code } });
+  const appNumber = 'APP-2026-00123';
+  const bin = 'BIN-2026-00052';
+  assert.equal((await lookup(bin, null)).status, 401);
+  assert.equal((await lookup(appNumber, 'Treasury_Officer')).status, 403);
+  assert.equal((await lookup('APP-bad')).status, 400);
+  assert.equal(queries.length, 0);
+
+  const record = { application_no: appNumber, status: 'Assessed', updated_at: '2026-12-02T17:00:00Z' };
+  pending.push({ table: 'applications', data: record }, { table: 'applications', data: record }, { table: 'applications' });
+  const exact = await lookup(` ${appNumber.toLowerCase()} `);
+  const latest = await lookup(bin.toLowerCase());
+  assert.equal(exact.status, 200);
+  assert.equal(latest.status, 200);
+  assert.equal(latest.headers.get('Cache-Control'), 'no-store');
+  assert.deepEqual(latest.body.data, exact.body.data);
+  assert.deepEqual(exact.body.data, {
+    application_no: appNumber,
+    stage: 'Fees assessed',
+    offices: ['Municipal Treasury Office'],
+    last_updated: 'December 3, 2026',
+  });
+  assert.deepEqual(queries[0].steps.slice(1), [
+    ['neq', 'status', 'Draft'],
+    ['eq', 'businesses.taxpayer_id', 'applicant-id'],
+    ['eq', 'application_no', appNumber],
+    ['maybeSingle'],
+  ]);
+  assert.deepEqual(queries[1].steps.slice(1), [
+    ['neq', 'status', 'Draft'],
+    ['eq', 'businesses.taxpayer_id', 'applicant-id'],
+    ['eq', 'businesses.bin', bin],
+    ['order', 'submitted_at', { ascending: false, nullsFirst: false }],
+    ['order', 'created_at', { ascending: false }],
+    ['order', 'application_no', { ascending: false }],
+    ['limit', 1],
+    ['maybeSingle'],
+  ]);
+  assert.equal((await lookup('BIN-2026-00053')).status, 404);
 });
 
 test('an applicant can open the relocation form for their own business', async () => {

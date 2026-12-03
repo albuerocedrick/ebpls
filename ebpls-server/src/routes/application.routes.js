@@ -1,7 +1,7 @@
 // =================================================================
 // File: src/routes/application.routes.js
 // Purpose: Route definitions for the Applicant Module.
-// Policy:  Public tracking exposes a limited status after a random-code lookup.
+// Policy:  Public tracking exposes a limited status for a tracking code, BIN, or APP number.
 //          All other routes require authentication.
 //          RBAC enforcement applied where specific roles are required.
 // =================================================================
