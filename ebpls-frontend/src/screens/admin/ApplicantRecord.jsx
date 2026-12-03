@@ -1,3 +1,4 @@
+import PaginatedList from '../../components/shared/PaginatedList';
 import { useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { generatePath, Link, useParams } from 'react-router-dom';
@@ -104,7 +105,7 @@ export default function ApplicantRecord() {
           ['Employees residing in the municipality', `${business.lgu_male_employees} male, ${business.lgu_female_employees} female`],
         ]} />
         <ul className="divide-y divide-zinc-100">
-          {(business.business_branches || []).map(branch => <li key={branch.branch_key} className="space-y-2 py-3">
+          <PaginatedList items={business.business_branches} footer="list">{pageRows => pageRows.map(branch => <li key={branch.branch_key} className="space-y-2 py-3">
             <p className="text-sm font-medium">{branch.branch_name}</p>
             <Fields entries={[
               ['Address', address(branch)], ['Tenancy', branch.tenancy_type], ['Branch status', branch.is_active ? 'Active' : 'Inactive'],
@@ -112,26 +113,26 @@ export default function ApplicantRecord() {
               ['Lessor', branch.lessor_name], ['Lessor address', branch.lessor_address],
               ['Lessor contact', branch.lessor_contact], ['Lessor email', branch.lessor_email],
             ]} />
-          </li>)}
+          </li>)}</PaginatedList>
         </ul>
         {!!record.application_activities?.length && <ul className="space-y-1 text-sm">
-          {record.application_activities.map(activity => <li key={activity.id}>
+          <PaginatedList items={record.application_activities} footer="list">{pageRows => pageRows.map(activity => <li key={activity.id}>
             {activity.business_activities?.name}{activity.psic_code && ` (${activity.psic_code})`}
             {activity.business_branches?.branch_name && ` · ${activity.business_branches.branch_name}`}
             {activity.capitalization != null && ` · Capital ${amount(activity.capitalization)}`}
             {activity.gross_sales_prev_year != null && ` · Gross sales ${amount(activity.gross_sales_prev_year)}`}
-          </li>)}
+          </li>)}</PaginatedList>
         </ul>}
       </RecordSection>
       <RecordSection title="Documents">
         {record.documents.length ? <ul className="divide-y divide-zinc-100">
-          {record.documents.map(document => <li key={document.id} className="flex items-center justify-between gap-3 py-2">
+          {<PaginatedList items={record.documents} footer="list">{pageRows => pageRows.map(document => <li key={document.id} className="flex items-center justify-between gap-3 py-2">
             <div className="min-w-0 break-words text-sm">
               <p className="font-medium">{[document.label, document.branch, document.unit && `Unit ${document.unit}`].filter(Boolean).join(' · ')}</p>
               <p className="text-xs text-zinc-600">{[document.fileName, document.status, document.remarks].filter(Boolean).join(' · ')}</p>
             </div>
             <DocumentPreviewButton name={document.fileName} image={/\.(jpe?g|png)$/i.test(document.fileName)} getUrl={() => getFileUrl(document.id)} />
-          </li>)}
+          </li>)}</PaginatedList>}
         </ul> : <p className="text-sm text-zinc-600">No files submitted.</p>}
       </RecordSection>
       <RecordSection title="Assessment and payment">
@@ -150,10 +151,10 @@ export default function ApplicantRecord() {
             ] : []),
           ]} />
           <ul className="divide-y divide-zinc-100 text-sm">
-            {assessment.assessment_line_items?.map(line => <li key={line.id} className="flex justify-between gap-3 py-2">
+            <PaginatedList items={assessment.assessment_line_items} footer="list">{pageRows => pageRows.map(line => <li key={line.id} className="flex justify-between gap-3 py-2">
               <span>{line.fee_types?.name}<span className="block text-xs text-zinc-600">{line.computation}</span></span>
               <span className="shrink-0">{amount(line.amount)}</span>
-            </li>)}
+            </li>)}</PaginatedList>
           </ul>
         </> : <p className="text-sm text-zinc-600">No assessment recorded.</p>}
       </RecordSection>
@@ -165,12 +166,12 @@ export default function ApplicantRecord() {
       </RecordSection>
       {!!record.history.length && <RecordSection title="Other applications by this applicant">
         <ul className="divide-y divide-zinc-100 text-sm">
-          {record.history.map(application => <li key={application.application_no} className="flex flex-wrap items-center justify-between gap-2 py-2">
+          {<PaginatedList items={record.history} footer="list">{pageRows => pageRows.map(application => <li key={application.application_no} className="flex flex-wrap items-center justify-between gap-2 py-2">
             <Link to={`${ROUTES.ADMIN_APPLICATIONS}/${application.application_no}`} className="font-medium underline">
               {application.application_no} · {application.businesses?.business_name}
             </Link>
             <span className="text-zinc-600">{application.status}</span>
-          </li>)}
+          </li>)}</PaginatedList>}
         </ul>
       </RecordSection>}
     </>}

@@ -9,14 +9,27 @@ let dbTables = {};
 let auditCalls = [];
 let auditFilters = [];
 let templateUploads = [];
+let createdUsers = [];
+let setupEmails = [];
+const createdUserId = '88888888-8888-4888-8888-888888888888';
 
 const mockDatabase = {
+  auth: { admin: {
+    async createUser(payload) {
+      createdUsers.push(payload);
+      return { data: { user: { id: createdUserId } }, error: null };
+    },
+    async generateLink() {
+      return { data: { properties: { action_link: 'https://auth.example.test/verify?token=test-only' } }, error: null };
+    },
+  } },
   from(table) {
     let updating = false;
     let updatePayload = null;
     let selectedEq = {};
     const builder = {
       select() { return this; },
+      insert() { return this; },
       update(payload) { updating = true; updatePayload = payload; return this; },
       eq(col, val) { selectedEq[col] = val; if (table === 'audit_logs') auditFilters.push(['eq', col, val]); return this; },
       gte(col, val) { if (table === 'audit_logs') auditFilters.push(['gte', col, val]); return this; },
@@ -57,7 +70,8 @@ const mockDatabase = {
           return Promise.resolve({ data: dbTables.data_reviews || [], error: null }).then(resolve, reject);
         }
         if (table === 'roles') {
-          return Promise.resolve({ data: dbTables.roles, error: null }).then(resolve, reject);
+          const roles = selectedEq.role_id ? dbTables.roles.find(role => role.role_id === selectedEq.role_id) : dbTables.roles;
+          return Promise.resolve({ data: roles, error: null }).then(resolve, reject);
         }
         if (table === 'audit_logs') {
           return Promise.resolve({ data: [], count: 0, error: null }).then(resolve, reject);
@@ -113,7 +127,7 @@ function stub(name, exports) {
 
 stub('../src/config/supabase', { supabaseAdmin: mockDatabase });
 stub('../src/services/pdf.service', {});
-stub('../src/services/email.service', { dispatchEmail() {}, EMAIL_TRIGGERS: {} });
+stub('../src/services/email.service', { dispatchEmail(payload) { setupEmails.push(payload); }, EMAIL_TRIGGERS: require('../src/utils/constants').EMAIL_TRIGGERS });
 stub('../src/services/audit.service', { logAction: async event => { auditCalls.push(event); }, AUDIT_ACTIONS: require('../src/utils/constants').AUDIT_ACTIONS });
 stub('../src/services/storage.service', {
   generatePresignedDownloadUrl: async (p) => `https://example.test/download/${p}`,
@@ -149,6 +163,8 @@ beforeEach(() => {
   auditCalls = [];
   auditFilters = [];
   templateUploads = [];
+  createdUsers = [];
+  setupEmails = [];
   dbTables = {
     roles: [{ role_id: 1, role_name: 'Applicant' }, { role_id: 2, role_name: 'Admin' }, { role_id: 9, role_name: 'Super_Admin' }],
     applications: {
@@ -361,6 +377,35 @@ test('PUT /api/bplo/applications/verify/:app_no approves and assesses without re
 
   // Verifies that fee calculation and atomic assessment RPCs were executed
   assert.deepEqual(rpcCalls.map(c => c.name), ['get_assessment_inputs', 'approve_and_assess_application']);
+});
+
+test('BPLO review approves relocations through the address update RPC', async () => {
+  dbTables.applications.application_types.name = 'Amendment';
+  dbTables.data_reviews = [];
+  const result = await request('/api/bplo/applications/verify/APP-BPLO-1', 'PUT', {
+    checklist: [{ requirementId: 1, status: 'Verified' }, { requirementId: 2, status: 'Verified' }],
+  });
+  assert.equal(result.status, 200);
+  assert.deepEqual(rpcCalls.map(call => call.name), ['approve_address_amendment']);
+});
+
+test('only Admin can create an account and send password setup for an assignable role', async () => {
+  const path = '/api/admin/users';
+  const user = { email: 'new.user@example.test', firstName: 'New', lastName: 'User', roleId: 1 };
+  assert.equal((await request(path, 'POST', user, 'BPLO_Officer')).status, 403);
+  assert.equal((await request(path, 'POST', { ...user, roleId: 9 }, 'Admin')).status, 400);
+  assert.equal(createdUsers.length, 0);
+  const result = await request(path, 'POST', user, 'Admin');
+  assert.equal(result.status, 201);
+  assert.equal(result.body.data.setup_queued, true);
+  assert.equal(result.body.data.user_id, createdUserId);
+  assert.equal(createdUsers[0].email_confirm, true);
+  assert.ok(createdUsers[0].password.length >= 32);
+  assert.equal(result.body.data.password, undefined);
+  assert.equal(setupEmails[0].recipientEmail, user.email);
+  assert.deepEqual(rpcCalls.find(call => call.name === 'update_managed_user').payload, {
+    p_actor: officer, p_target: createdUserId, p_role_id: 1, p_is_active: null,
+  });
 });
 
 test('PUT /api/bplo/applications/return/:app_no requires remarks and transitions status to Returned', async () => {

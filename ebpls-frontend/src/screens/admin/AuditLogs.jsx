@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { ScrollText, Loader2, X } from 'lucide-react';
 import Select from '../../components/ui/Select';
 import Button from '../../components/ui/Button';
+import { PAGE_SIZE } from '../../components/shared/PaginatedList';
 import apiClient from '../../utils/apiClient';
 import { API_ENDPOINTS } from '../../utils/constants';
 import toast from 'react-hot-toast';
@@ -59,7 +60,6 @@ const AuditLogs = () => {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalRecords, setTotalRecords] = useState(0);
-  const limit = 20;
 
   const [filterAction, setFilterAction] = useState('');
   const [filterRole, setFilterRole] = useState('');
@@ -77,7 +77,7 @@ const AuditLogs = () => {
 
     const fetchLogs = async () => {
       try {
-        const params = new URLSearchParams({ page, limit });
+        const params = new URLSearchParams({ page, limit: PAGE_SIZE });
         if (filterAction) params.append('action', filterAction);
         if (filterRole) params.append('role', filterRole);
         for (const [key, value] of Object.entries(recordFilters)) {

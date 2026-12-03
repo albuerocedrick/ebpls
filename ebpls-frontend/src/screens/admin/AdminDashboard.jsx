@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
-import { Activity, Database, Server, RefreshCw, ArrowUpRight, AlertTriangle, CheckCircle, Clock, Printer } from 'lucide-react';
+import { Activity, Database, Server, RefreshCw, ArrowUpRight, AlertTriangle, CheckCircle, Clock } from 'lucide-react';
 import apiClient from '../../utils/apiClient';
-import { API_ENDPOINTS, API_BASE_URL } from '../../utils/constants';
-import useAuthStore from '../../store/authStore';
+import { API_ENDPOINTS } from '../../utils/constants';
+import JointInspectionExport from '../../components/shared/JointInspectionExport';
 import toast from 'react-hot-toast';
 
 const AdminDashboard = () => {
@@ -57,15 +57,6 @@ const AdminDashboard = () => {
   const dbPct = healthData ? Math.round((healthData.activeConnections / (healthData.maxConnections || 100)) * 100) : 0;
   const storagePct = healthData ? ((healthData.storageSize / (1024 * 1024 * 1024)) * 100) : 0;
 
-  const handleExportJIL = () => {
-    const token = useAuthStore.getState().token;
-    if (!token) {
-      toast.error('Authentication session not found.');
-      return;
-    }
-    window.open(`${API_BASE_URL}/api/admin/reports/joint-inspection-list?token=${token}`, '_blank');
-  };
-
   return (
     <div className="max-w-7xl mx-auto space-y-8">
       {/* Header */}
@@ -79,15 +70,7 @@ const AdminDashboard = () => {
             <Clock size={13} />
             <span>Auto-refresh: 60s</span>
           </div>
-          <button
-            type="button"
-            onClick={handleExportJIL}
-            className="flex items-center gap-2 bg-white text-gray-700 border border-gray-200 px-4 py-2.5 rounded-2xl text-sm font-medium hover:bg-gray-50 transition-all shadow-sm"
-            title="Download weekly Joint Inspection List PDF for MHO Sanitary and BFP Fire Safety physical inspections"
-          >
-            <Printer size={15} className="text-gray-500" />
-            <span>Export JIL</span>
-          </button>
+          <JointInspectionExport endpoint="/api/admin/reports/joint-inspection-list" />
           <button
             onClick={() => fetchHealth(true)}
             disabled={loading}

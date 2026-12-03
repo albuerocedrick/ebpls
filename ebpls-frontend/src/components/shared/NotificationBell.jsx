@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Bell } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import useNotificationStore from '../../store/notificationStore';
+import PaginatedList from './PaginatedList';
 
 const NotificationBell = () => {
   const navigate = useNavigate();
@@ -89,7 +90,7 @@ const NotificationBell = () => {
               </div>
             ) : (
               <div className="divide-y divide-zinc-100">
-                {notifications.map((notif) => (
+                <PaginatedList items={notifications}>{pageRows => pageRows.map((notif) => (
                   <div 
                     key={notif.id}
                     onClick={() => handleNotificationClick(notif)}
@@ -107,7 +108,7 @@ const NotificationBell = () => {
                       {notif.message}
                     </p>
                   </div>
-                ))}
+                ))}</PaginatedList>
               </div>
             )}
           </div>

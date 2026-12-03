@@ -41,7 +41,7 @@ async function getQueue(req, res, next) {
   try {
     const agency = authorizedAgency(req);
     const page = z.coerce.number().int().min(1).max(10000).default(1).parse(req.query.page);
-    const limit = 25;
+    const limit = 10;
     const { data, error, count } = await supabaseAdmin.from('regulatory_clearances')
       .select('application_no,status,applications!inner(status,submitted_at,businesses(business_name,bin,applicant_gender,male_employees,female_employees,lgu_male_employees,lgu_female_employees))', { count: 'exact' })
       .eq('agency_code', agency).eq('status', 'Pending').in('applications.status', queueStatuses)

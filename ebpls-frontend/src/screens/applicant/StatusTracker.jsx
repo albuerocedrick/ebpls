@@ -1,3 +1,4 @@
+import PaginatedList from '../../components/shared/PaginatedList';
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { 
@@ -41,6 +42,10 @@ const TIMELINE_STEPS = [
   { status: 'Paid', label: 'Payment Recorded', desc: 'Official Receipt issued.' },
   { status: 'Completed', label: 'Permit Issued', desc: 'Business permit and E-Resibo are ready.' }
 ];
+const RELOCATION_STEPS = [
+  ...TIMELINE_STEPS.slice(0, 2),
+  { status: STATUSES.COMPLETED, label: 'Address Updated', desc: 'The approved address is recorded for your business branch.' },
+];
 
 const StatusTracker = () => {
   const [searchParams] = useSearchParams();
@@ -48,6 +53,7 @@ const StatusTracker = () => {
 
   // Custom Hook (Handles data, status, loading, error, and background POLLING)
   const { data: applicationData, status: currentStatus, isLoading, error, refresh } = useApplicationStatus(appId);
+  const isRelocation = applicationData?.type === 'Amendment';
   
   const [assessmentBreakdown, setAssessmentBreakdown] = useState(null);
   const [isBreakdownLoading, setIsBreakdownLoading] = useState(false);
@@ -78,7 +84,7 @@ const StatusTracker = () => {
     STATUSES.FOR_PAYMENT, STATUSES.PAYMENT_VERIFICATION_PENDING, STATUSES.PAYMENT_PROCESSING, 
     STATUSES.PAID, STATUSES.COMPLETED
   ];
-  const isEligibleForCorrection = CORRECTION_ELIGIBLE_STATUSES.includes(currentStatus);
+  const isEligibleForCorrection = !isRelocation && CORRECTION_ELIGIBLE_STATUSES.includes(currentStatus);
 
   const trackedAssessment = Array.isArray(applicationData?.assessments)
     ? applicationData.assessments[0]
@@ -88,7 +94,7 @@ const StatusTracker = () => {
 
   // Fetch assessment breakdown for payable or completed stages
   useEffect(() => {
-    if (!appId || !currentStatus) return;
+    if (!appId || !currentStatus || isRelocation) return;
     const breakdownStatuses = [
       STATUSES.ASSESSED,
       STATUSES.FOR_PAYMENT,
@@ -115,7 +121,7 @@ const StatusTracker = () => {
     };
     fetchAssessment();
     return () => { cancelled = true; };
-  }, [appId, currentStatus, trackedAssessmentTotal, trackedPenaltyAmount]);
+  }, [appId, currentStatus, isRelocation, trackedAssessmentTotal, trackedPenaltyAmount]);
 
   // Fetch submitted payment proof metadata when pending verification
   useEffect(() => {
@@ -316,7 +322,7 @@ const StatusTracker = () => {
           </div>
         ) : (
           <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white">
-            {appList.map((app) => (
+            {<PaginatedList items={appList}>{pageRows => pageRows.map((app) => (
               <Link
                 key={app.application_no}
                 to={`${ROUTES.APPLICANT_STATUS}?id=${app.application_no}`}
@@ -333,7 +339,7 @@ const StatusTracker = () => {
                 </div>
                 <StatusBadge status={app.status} size="sm" />
               </Link>
-            ))}
+            ))}</PaginatedList>}
           </div>
         )}
       </div>
@@ -371,11 +377,12 @@ const StatusTracker = () => {
     );
   }
 
+  const timeline = isRelocation ? RELOCATION_STEPS : TIMELINE_STEPS;
   // Derive Current Step Index from Timeline Steps
   const getCurrentStepIndex = () => {
     if (currentStatus === 'Returned') return 0;
     if (currentStatus === 'PaymentProcessing') return 6; // Aligned with PaymentVerificationPending
-    const idx = TIMELINE_STEPS.findIndex((s) => s.status === currentStatus);
+    const idx = timeline.findIndex((s) => s.status === currentStatus);
     return idx === -1 ? 0 : idx;
   };
 
@@ -435,7 +442,7 @@ const StatusTracker = () => {
       <ApplicationCancellation key={appId} applicationNo={appId} details={applicationData.cancellation}
         amountDue={totalAmount} onChange={refresh} />
 
-      {currentStatus !== STATUSES.CANCELLED && <ProcedureGuide currentStatus={currentStatus} />}
+      {!isRelocation && currentStatus !== STATUSES.CANCELLED && <ProcedureGuide currentStatus={currentStatus} />}
 
       {/* TIMELINE PROGRESS SECTION */}
       {currentStatus !== STATUSES.CANCELLED && <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white">
@@ -446,7 +453,7 @@ const StatusTracker = () => {
           <div className="relative pl-6">
             <div className="absolute top-3 bottom-3 left-[11px] w-px bg-zinc-200" />
             <div className="flex flex-col gap-6">
-              {TIMELINE_STEPS.map((step, idx) => {
+              {timeline.map((step, idx) => {
                 const isPassed = idx < currentStepIdx;
                 const isCurrent = idx === currentStepIdx;
                 return (
@@ -491,18 +498,18 @@ const StatusTracker = () => {
               <p className="mt-1 text-xs text-zinc-600 leading-relaxed">
                 The BPLO has reviewed your application and noted items that need your attention.
               </p>
-              {applicationData.remarks && (
+              {applicationData.return_remarks && (
                 <div className="mt-3 rounded border border-zinc-200 bg-white p-3">
                   <span className="font-mono text-[10px] uppercase text-zinc-400 tracking-wider">Remarks from BPLO</span>
-                  <p className="mt-1 text-xs text-zinc-700 italic">"{applicationData.remarks}"</p>
+                  <p className="mt-1 text-xs text-zinc-700 italic">"{applicationData.return_remarks}"</p>
                 </div>
               )}
               <div className="mt-4">
                 <Link
-                  to={`${ROUTES.APPLICANT_UAF}?edit=${appId}`}
+                  to={isRelocation ? `/applicant/amend/${business.business_id}` : `${ROUTES.APPLICANT_UAF}?edit=${appId}`}
                   className="inline-flex items-center justify-center rounded-md bg-zinc-900 px-4 py-2 text-xs font-semibold text-white transition-colors duration-200 hover:bg-zinc-800 focus-visible:outline-none"
                 >
-                  Edit & Resubmit Application
+                  {isRelocation ? 'File a corrected relocation' : 'Edit & Resubmit Application'}
                 </Link>
               </div>
             </div>
@@ -879,7 +886,7 @@ const StatusTracker = () => {
       )}
 
       {/* PAID / COMPLETED SECTION — Official Permit & E-Resibo Ready */}
-      {(currentStatus === STATUSES.PAID || currentStatus === STATUSES.COMPLETED) && (
+      {!isRelocation && (currentStatus === STATUSES.PAID || currentStatus === STATUSES.COMPLETED) && (
         <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white">
           <div className="flex items-center gap-3 border-b border-zinc-200 bg-emerald-50/60 px-5 py-4">
             <div className="flex h-9 w-9 items-center justify-center rounded-md border border-emerald-200 bg-emerald-100 text-emerald-800">
@@ -935,7 +942,7 @@ const StatusTracker = () => {
           </div>
           
           <div className="divide-y divide-zinc-200">
-            {correctionRequests.map((req) => (
+            <PaginatedList items={correctionRequests}>{pageRows => pageRows.map((req) => (
               <div key={req.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <div className="flex items-center gap-2 mb-1">
@@ -962,7 +969,7 @@ const StatusTracker = () => {
                   )}
                 </div>
               </div>
-            ))}
+            ))}</PaginatedList>
           </div>
         </div>
       )}

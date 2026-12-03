@@ -1,3 +1,4 @@
+import PaginatedList from '../../components/shared/PaginatedList';
 // src/screens/treasury/RetirementAssess.jsx
 // Treasury Officer — Assess & Record Payment for Business Retirements (Phase 7)
 
@@ -170,7 +171,7 @@ const RetirementAssess = () => {
         </div>
       ) : (
         <div className="space-y-4">
-          {retirements.map((item) => (
+          {<PaginatedList items={retirements}>{pageRows => pageRows.map((item) => (
             <div
               key={item.id}
               className="border border-gray-200 rounded-lg p-4 bg-white"
@@ -221,7 +222,7 @@ const RetirementAssess = () => {
                 </div>
               </div>
             </div>
-          ))}
+          ))}</PaginatedList>}
         </div>
       )}
 

@@ -196,7 +196,7 @@ const register = async (req, res, next) => {
           const { data: { users } } = await supabaseAdmin.auth.admin.listUsers();
           const existingUser = users?.find(u => u.email?.toLowerCase() === input.email.toLowerCase());
 
-          if (existingUser && !existingUser.email_confirmed_at) {
+          if (existingUser && !existingUser.email_confirmed_at && !existingUser.app_metadata?.admin_provisioned) {
             // Update password to the newly provided password
             await supabaseAdmin.auth.admin.updateUserById(existingUser.id, { password: input.password });
 
@@ -503,4 +503,4 @@ const resetPassword = async (req, res, next) => {
   }
 };
 
-module.exports = { register, login, forgotPassword, resetPassword };
+module.exports = { register, login, forgotPassword, resetPassword, sanitizeActionLink };

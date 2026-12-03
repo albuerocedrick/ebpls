@@ -1,3 +1,4 @@
+import PaginatedList from '../../components/shared/PaginatedList';
 import { useState, useEffect } from 'react';
 import { Database, Plus, Edit2, Save, X, Loader2, CheckCircle2, Trash2, Lock } from 'lucide-react';
 import apiClient from '../../utils/apiClient';
@@ -467,7 +468,7 @@ const MasterData = () => {
                       </td>
                     </tr>
                   ) : (
-                    data.map((row) => {
+                    <PaginatedList key={activeTable.id} items={data} columns={activeTable.columns.length + 2}>{pageRows => pageRows.map((row) => {
                       const isEditing = editingId === row.id;
                       const isProtected = PROTECTED_NAMES.includes(row.name || row.key);
                       
@@ -538,7 +539,7 @@ const MasterData = () => {
                           </td>
                         </tr>
                       );
-                    })
+                    })}</PaginatedList>
                   )}
                 </tbody>
               </table>

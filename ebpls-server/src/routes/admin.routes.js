@@ -67,6 +67,7 @@ router.get('/applications/:app_no/applicant/documents/:document', applicantRecor
  * @access  Admin
  */
 router.get('/users', adminController.getAllUsers);
+router.post('/users', adminController.createManagedUser);
 router.get('/roles', adminController.getAssignableRoles);
 
 /**

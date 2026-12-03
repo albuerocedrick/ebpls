@@ -30,6 +30,7 @@ const tenancySchema = z.enum(['Rented', 'Owned Commercial', 'Owned Residential']
 const stallSchema = z.array(z.string().trim().min(1).max(64)).max(50).default([])
   .refine(values => new Set(values.map(value => value.toLowerCase())).size === values.length, 'Unit / stall numbers must be unique.');
 const branchKeySchema = z.union([z.literal('main'), z.string().uuid()]);
+const existingBranchKeySchema = z.string().trim().min(1).max(100).regex(/^[A-Za-z0-9_-]+$/);
 const optionalMoney = z.preprocess(
   (v) => (v === '' || v === undefined ? null : v),
   z.coerce.number().finite().min(0).max(999999999.99).nullable().optional()
@@ -173,7 +174,7 @@ const BranchRequirementsSchema = z.object({
   type_id: z.coerce.number().int().min(1).max(3),
   org_type_id: z.coerce.number().int().positive(),
   branches: z.array(z.object({
-    branch_key: branchKeySchema,
+    branch_key: existingBranchKeySchema,
     tenancy_type: tenancySchema,
     activity_names: z.array(z.string().max(255)).max(50),
     apartment_units: apartmentUnits,
@@ -211,7 +212,7 @@ const RenewalBranchActivitySchema = z.object({
 
 const RenewalBranchSchema = z.object({
   branch_id: z.string().uuid().optional(),
-  branch_key: branchKeySchema.optional(),
+  branch_key: existingBranchKeySchema.optional(),
   branch_name: z.string().trim().min(1).max(100),
   address_line1: z.string().trim().min(1).max(255),
   barangay: z.string().trim().min(1).max(100),
@@ -238,7 +239,7 @@ const RenewalSubmissionPayloadSchema = z.object({
   lgu_male_employees: z.coerce.number().int().min(0).max(100000).optional(),
   lgu_female_employees: z.coerce.number().int().min(0).max(100000).optional(),
   branches: z.array(RenewalBranchSchema).min(1, 'At least one branch must be included in the renewal.'),
-  documents: z.array(documentSchema).default([]),
+  documents: z.array(documentSchema.extend({ branch_key: existingBranchKeySchema.nullish() })).default([]),
 });
 
 const AddressAmendmentPayloadSchema = z.object({

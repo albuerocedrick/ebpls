@@ -11,6 +11,7 @@ const txId = '44444444-4444-4444-8444-444444444444';
 let rpcCalls = [];
 let sentEmails = [];
 let alreadyDecided = false;
+let inspectionOwnerFilter;
 
 const mockTxRecord = {
   transaction_id: txId,
@@ -36,7 +37,7 @@ const mockTxRecord = {
       status: 'PaymentVerificationPending',
       submitted_at: '2026-11-08T08:00:00Z',
       businesses: {
-        business_name: 'Liliw Footwear Craft',
+        business_name: 'Liliw Footwear Craft 👞',
         trade_name: 'Liliw Shoes',
         address_line1: '123 Gat Tayaw St',
         barangay: 'Poblacion',
@@ -84,6 +85,7 @@ const mockDatabase = {
           data = [mockTxRecord];
         }
         if (table === 'applications') {
+          inspectionOwnerFilter = this._eq['businesses.taxpayer_id'];
           data = [mockTxRecord.assessments.applications];
         }
         return Promise.resolve({ data, count: data.length, error: null }).then(resolve, reject);
@@ -129,7 +131,8 @@ stub('../src/middlewares/auth.middleware', {
     if (!req.headers['x-test-role']) return res.status(401).json({ success: false });
     req.user = {
       userId: officerUserId,
-      roleName: req.headers['x-test-role']
+      roleName: req.headers['x-test-role'],
+      taxpayerId: req.headers['x-test-role'] === 'Applicant' ? taxpayerId : null,
     };
     next();
   }
@@ -167,6 +170,7 @@ beforeEach(() => {
   rpcCalls = [];
   sentEmails = [];
   alreadyDecided = false;
+  inspectionOwnerFilter = undefined;
 });
 
 async function request(url, method = 'GET', body, role = 'Treasury_Officer') {
@@ -260,4 +264,14 @@ test('Joint Inspection List (JIL) PDF report generates valid PDF document', asyn
   assert.equal(bploRes.status, 200);
   assert.equal(bploRes.headers.get('content-type'), 'application/pdf');
   assert.ok(bploRes.body.startsWith('%PDF-'));
+});
+
+test('applicant JIL download filters records by taxpayer and requires the Applicant role', async () => {
+  const url = '/api/applications/reports/joint-inspection-list';
+  assert.equal((await request(url, 'GET', null, 'BPLO_Officer')).status, 403);
+  const result = await request(url, 'GET', null, 'Applicant');
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get('content-type'), 'application/pdf');
+  assert.ok(result.body.startsWith('%PDF-'));
+  assert.equal(inspectionOwnerFilter, taxpayerId);
 });

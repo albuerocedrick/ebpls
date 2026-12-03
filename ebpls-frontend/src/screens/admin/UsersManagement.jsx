@@ -5,6 +5,8 @@ import apiClient from '../../utils/apiClient';
 import toast from 'react-hot-toast';
 import useAuthStore from '../../store/authStore';
 import { ROLES } from '../../utils/constants';
+import Button from '../../components/ui/Button';
+import { PAGE_SIZE } from '../../components/shared/PaginatedList';
 
 const UsersManagement = () => {
   const currentUser = useAuthStore((s) => s.user);
@@ -18,8 +20,11 @@ const UsersManagement = () => {
   const [updatingId, setUpdatingId] = useState(null);
   const [revision, setRevision] = useState(0);
   const [loaded, setLoaded] = useState(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState('');
 
-  const params = new URLSearchParams({ page, limit: 50 });
+  const params = new URLSearchParams({ page, limit: PAGE_SIZE });
   if (appliedSearch) params.set('search', appliedSearch);
   if (roleFilter) params.set('role', roleFilter);
   const url = `/api/admin/users?${params}`;
@@ -97,6 +102,23 @@ const UsersManagement = () => {
     }
   };
 
+  const createAccount = async (event) => {
+    event.preventDefault();
+    if (creating) return;
+    setCreating(true);
+    setCreateError('');
+    try {
+      const form = new FormData(event.currentTarget);
+      const result = await apiClient.post('/api/admin/users', Object.fromEntries(form));
+      toast.success(result.message);
+      setShowCreate(false);
+      setPage(1);
+      setRevision(value => value + 1);
+    } catch (error) {
+      setCreateError(error.message || 'Unable to create the user.');
+    } finally { setCreating(false); }
+  };
+
   return (
     <div className="max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -106,15 +128,37 @@ const UsersManagement = () => {
             Manage system access, promote staff roles, and deactivate accounts.
           </p>
         </div>
-        <button
+        <div className="flex flex-wrap gap-2"><Button type="button" onClick={() => {
+          setShowCreate(value => !value);
+          setCreateError('');
+        }} disabled={creating}>{showCreate ? 'Close new user form' : 'Add user'}</Button><button
           onClick={() => setRevision(value => value + 1)}
           disabled={loading}
           className="flex items-center gap-2 bg-white px-4 py-2 rounded-2xl shadow-sm border border-gray-200 text-sm font-medium hover:bg-gray-50 disabled:opacity-50"
         >
           <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
           Refresh
-        </button>
+        </button></div>
       </div>
+
+      {showCreate && <form onSubmit={createAccount} className="space-y-3 rounded-lg border border-zinc-200 bg-white p-4">
+        <div className="grid gap-3 sm:grid-cols-2">
+          {[
+            ['First name', 'firstName', 'text', 100], ['Last name', 'lastName', 'text', 100], ['Email', 'email', 'email', 255],
+          ].map(([label, name, type, maxLength]) => <label key={name} className="text-sm font-medium text-zinc-700">
+            {label}<input required name={name} type={type} maxLength={maxLength} className="mt-1 block w-full rounded-md border border-zinc-300 p-2" />
+          </label>)}
+          <label className="text-sm font-medium text-zinc-700">
+            Role
+            <select name="roleId" required defaultValue="" className="mt-1 block w-full rounded-md border border-zinc-300 bg-white p-2">
+              <option value="" disabled>Select a role</option>
+              {roles.map(role => <option key={role.id} value={role.id}>{role.name.replaceAll('_', ' ')}</option>)}
+            </select>
+          </label>
+        </div>
+        {createError && <p role="alert" className="text-sm text-red-700">{createError}</p>}
+        <Button type="submit" isLoading={creating} disabled={!roles.length}>Create account and send setup link</Button>
+      </form>}
 
       <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
         {/* Filters */}
@@ -268,7 +312,7 @@ const UsersManagement = () => {
                 Previous
               </button>
               <button 
-                disabled={users.length < 50}
+                disabled={page * PAGE_SIZE >= total}
                 onClick={() => setPage(p => p + 1)}
                 className="px-4 py-2 bg-gray-900 text-white rounded-2xl text-sm font-medium hover:bg-gray-800 disabled:opacity-50 transition-all"
               >

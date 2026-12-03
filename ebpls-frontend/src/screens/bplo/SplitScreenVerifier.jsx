@@ -267,6 +267,7 @@ const SplitScreenVerifier = () => {
   }, [applicationData]);
 
   const zone = applicationData?.zone || null;
+  const relocation = applicationData?.relocation;
   const declaredBranches = [...new Map((applicationData?.activities || [])
     .filter(activity => activity.branch).map(activity => [activity.branch.branch_id, activity.branch])).values()];
 
@@ -331,9 +332,9 @@ const SplitScreenVerifier = () => {
   // ─── Binary Guard Logic ───────────────────────────────────────
   const canVerify = useMemo(() => {
     const isChecklistValid = checklist.every((item) => PASS_STATUSES.includes(item.status));
-    const isDataValid = isDataReviewVerified;
+    const isDataValid = relocation ? relocation.status === 'Pending' : isDataReviewVerified;
     return isChecklistValid && isDataValid && agenciesVerified;
-  }, [checklist, isDataReviewVerified, agenciesVerified]);
+  }, [checklist, isDataReviewVerified, agenciesVerified, relocation]);
 
   const canReturn = remarks.trim().length > 0;
 
@@ -439,20 +440,20 @@ const SplitScreenVerifier = () => {
       return;
     }
     if (!canVerify) {
-      addToast({ message: 'Complete the BPLO checklist, data review, and agency clearances before approving.', type: TOAST_TYPE.WARNING });
+      addToast({ message: 'Complete the review and agency clearances before approving.', type: TOAST_TYPE.WARNING });
       return;
     }
 
     setIsSubmittingVerify(true);
     try {
-      await apiClient.put(API_ENDPOINTS.BPLO_VERIFY(appNo), {
+      const result = await apiClient.put(API_ENDPOINTS.BPLO_VERIFY(appNo), {
         checklist: checklist.map((item) => ({
           requirementId: item.requirementId,
           status: item.status,
           remarks: item.remarks || null,
         })),
       });
-      addToast({ message: `Application ${appNo} approved. Fees assessed and forwarded to Treasury.`, type: TOAST_TYPE.SUCCESS });
+      addToast({ message: result.message, type: TOAST_TYPE.SUCCESS });
       navigate(ROUTES.BPLO_DASHBOARD);
     } catch (err) {
       addToast({ message: err.message || 'Failed to verify application.', type: TOAST_TYPE.ERROR });
@@ -903,13 +904,24 @@ const SplitScreenVerifier = () => {
           </Card>
 
           {/* 4. Data Review Panel */}
-          <DataReviewPanel
+          {relocation ? <Card padding="md">
+            <h2 className="text-sm font-semibold text-zinc-900">Address relocation</h2>
+            <dl className="mt-3 grid gap-4 sm:grid-cols-2 text-sm">
+              {[[ 'Current premises', relocation.old_data ], [ 'Proposed premises', relocation.new_data ]].map(([label, address]) => (
+                <div key={label}>
+                  <dt className="font-medium text-zinc-900">{label}</dt>
+                  <dd>{[address.address_line1, address.barangay].filter(Boolean).join(', ')}</dd>
+                  <dd className="text-zinc-600">{address.tenancy_type}</dd>
+                </div>
+              ))}
+            </dl>
+          </Card> : <DataReviewPanel
             applicationNo={appNo}
             applicationData={applicationData}
             initialData={initialDataReviews}
             onChange={setIsDataReviewVerified}
             disabled={isAdminView}
-          />
+          />}
         </div>
       </div>
 
@@ -932,14 +944,14 @@ const SplitScreenVerifier = () => {
               )}
               Documents: {checklist.every((i) => PASS_STATUSES.includes(i.status)) ? 'All Verified' : 'Pending Review'}
             </span>
-            <span
+            {!relocation && <span
               className={`flex items-center gap-1.5 ${
                 isDataReviewVerified ? 'text-emerald-700' : 'text-amber-700'
               }`}
             >
               {isDataReviewVerified ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
               Data Review: {isDataReviewVerified ? 'All Sections Verified' : 'Sections Incomplete'}
-            </span>
+            </span>}
           </div>
 
           {isAdminView ? (
@@ -978,7 +990,7 @@ const SplitScreenVerifier = () => {
                   isLoading={isSubmittingVerify}
                   disabled={!appNo || !canVerify}
                 >
-                  Approve & Forward to Treasury
+                  {relocation ? 'Approve relocation' : 'Approve & Forward to Treasury'}
                 </Button>
 
                 <Button
@@ -994,7 +1006,7 @@ const SplitScreenVerifier = () => {
               </div>
 
               <p className="text-xs text-zinc-500 text-center mt-0.5">
-                Approving automatically triggers background fee calculation, assigns status <strong>Assessed</strong>, and forwards the file to Treasury.
+                {relocation ? 'Approval updates the registered branch address.' : 'Approval calculates fees and forwards the file to Treasury.'}
               </p>
             </>
           )}

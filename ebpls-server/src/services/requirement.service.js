@@ -147,4 +147,14 @@ async function resolveBranchRequirements({ type_id, org_type_id, branches }) {
   return [...shared.values(), ...scoped];
 }
 
-module.exports = { resolveApplicableRequirements, resolveBranchRequirements, expandApartmentClearance };
+async function getRelocationRequirements() {
+  const { data, error } = await supabaseAdmin.from('requirement_types')
+    .select('id,name,description,condition_type,max_files,regulatory_agency_code').in('name', [
+      'Barangay Business Clearance', 'Contract of Lease', 'Building Permit', 'Zoning Clearance',
+      'Fire Safety Inspection Certificate', 'Sanitary Permit', 'Realty Tax (OR-Amilyar)',
+    ]).eq('is_active', true).order('sort_order');
+  if (error) throw createError('Unable to load relocation requirements.', 500);
+  return data || [];
+}
+
+module.exports = { resolveApplicableRequirements, resolveBranchRequirements, expandApartmentClearance, getRelocationRequirements };

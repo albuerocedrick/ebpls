@@ -4,7 +4,9 @@
 // =================================================================
 
 const { z } = require('zod');
+const { randomBytes } = require('node:crypto');
 const { supabaseAdmin } = require('../config/supabase');
+const env = require('../config/env');
 const { createError } = require('../middlewares/error.middleware');
 const { ERROR_CODES, ROLES, STATUSES } = require('../utils/constants');
 const pdfService = require('../services/pdf.service');
@@ -70,7 +72,7 @@ const EmailLogQuerySchema = z.object({
   trigger_event: z.string().optional(),
   search: z.string().optional(),
   page: z.preprocess((val) => Number(val) || 1, z.number().int().min(1)),
-  limit: z.preprocess((val) => Number(val) || 50, z.number().int().min(1).max(100))
+  limit: z.preprocess((val) => Number(val) || 10, z.number().int().min(1).max(100))
 });
 
 /**
@@ -134,7 +136,20 @@ const getEmailLogs = async (req, res, next) => {
  */
 const getAllApplications = async (req, res, next) => {
   try {
-    const { page = 1, limit = 50, status, search } = req.query;
+    const { page: pageNum, limit: limitNum, status, search } = z.object({
+      page: z.coerce.number().int().min(1).max(2147483647).default(1),
+      limit: z.coerce.number().int().min(1).max(100).default(10),
+      status: z.enum(Object.values(STATUSES)).optional(),
+      search: z.string().trim().max(150).optional(),
+    }).parse(req.query);
+
+    if (search) {
+      const { data, error } = await supabaseAdmin.rpc('search_admin_applications', {
+        p_search: search, p_status: status || null, p_page: pageNum, p_limit: limitNum,
+      });
+      if (error) throw createError('Failed to search applications.', 500);
+      return res.json({ success: true, data: data.data, meta: { total: data.total, page: pageNum, limit: limitNum } });
+    }
     
     // We use supabaseAdmin to bypass RLS and view all applications across the system.
     let query = supabaseAdmin
@@ -156,40 +171,15 @@ const getAllApplications = async (req, res, next) => {
         )
       `, { count: 'exact' });
 
-    const VALID_APPLICATION_STATUSES = [
-      'Draft',
-      'Pending',
-      'Under Review',
-      'Returned',
-      'Verified',
-      'For Assessment',
-      'Assessed',
-      'For Payment',
-      'PaymentVerificationPending',
-      'PaymentProcessing',
-      'Paid',
-      'Completed',
-      'Cancelled'
-    ];
-
     if (status) {
-      if (!VALID_APPLICATION_STATUSES.includes(status)) {
-        return next(createError(`Invalid application status: "${status}"`, 400, ERROR_CODES.VALIDATION_ERROR));
-      }
       query = query.eq('status', status);
     }
 
-    if (search) {
-      query = query.ilike('application_no', `%${search}%`);
-    }
-
     // Pagination
-    const pageNum = parseInt(page, 10);
-    const limitNum = parseInt(limit, 10);
     const from = (pageNum - 1) * limitNum;
     const to = from + limitNum - 1;
     
-    query = query.range(from, to).order('created_at', { ascending: false });
+    query = query.range(from, to).order('created_at', { ascending: false }).order('application_no', { ascending: false });
 
     const { data, error, count } = await query;
 
@@ -235,7 +225,7 @@ const getAllApplications = async (req, res, next) => {
  */
 const getAllUsers = async (req, res, next) => {
   try {
-    const { page = 1, limit = 50, role, search } = req.query;
+    const { page = 1, limit = 10, role, search } = req.query;
 
     let query = supabaseAdmin
       .from('users')
@@ -366,6 +356,70 @@ const getAssignableRoles = async (_req, res, next) => {
     if (error) throw createError('Unable to load roles.', 500);
     const roles = data.filter(role => role.role_name !== ROLES.SUPER_ADMIN);
     res.json({ success: true, data: roles });
+  } catch (error) { next(error); }
+};
+
+const createUserSchema = z.object({
+  email: z.string().trim().email().max(255),
+  firstName: z.string().trim().min(1).max(100),
+  lastName: z.string().trim().min(1).max(100),
+  roleId: z.coerce.number().int().positive(),
+});
+
+const createManagedUser = async (req, res, next) => {
+  try {
+    const input = createUserSchema.parse(req.body);
+    const { data: role, error: roleError } = await supabaseAdmin.from('roles')
+      .select('role_name').eq('role_id', input.roleId).maybeSingle();
+    if (roleError) throw createError('Unable to verify the role.', 500);
+    if (!role || role.role_name === ROLES.SUPER_ADMIN) throw createError('Select an assignable role.', 400);
+
+    const email = input.email.toLowerCase();
+    const { data, error } = await supabaseAdmin.auth.admin.createUser({
+      email, password: randomBytes(32).toString('base64url'),
+      email_confirm: true,
+      app_metadata: { admin_provisioned: true },
+    });
+    if (error?.code === 'email_exists' || error?.code === 'user_already_exists') throw createError('An account already uses this email.', 409);
+    if (error || !data?.user?.id) throw createError('Unable to create this account.', 500);
+    const userId = data.user.id;
+
+    try {
+      const { error: profileError } = await supabaseAdmin.from('taxpayers').insert({
+        user_id: userId, first_name: input.firstName, last_name: input.lastName,
+      });
+      if (profileError) throw profileError;
+      const { error: assignError } = await supabaseAdmin.rpc('update_managed_user', {
+        p_actor: req.user.userId, p_target: userId, p_role_id: input.roleId, p_is_active: null,
+      });
+      if (assignError) throw assignError;
+    } catch (setupError) {
+      const { error: cleanupError } = await supabaseAdmin.auth.admin.deleteUser(userId);
+      if (cleanupError) console.error('[createManagedUser] Incomplete account requires review.', userId, cleanupError.code);
+      console.error('[createManagedUser] Account setup failed.', setupError.code);
+      throw createError(cleanupError ? 'Account setup is incomplete. Check User Management before retrying.' : 'Unable to set up the account.', 500);
+    }
+
+    await logAction({ userId: req.user.userId, action: AUDIT_ACTIONS.ACCOUNT_CREATED, entityType: 'users',
+      entityId: userId, newValue: { role_name: role.role_name, created_by_admin: true } });
+
+    const { sanitizeActionLink } = require('./auth.controller');
+    const { dispatchEmail, EMAIL_TRIGGERS } = require('../services/email.service');
+    let setupQueued = false;
+    try {
+      const redirectTo = new URL('/reset-password', env.FRONTEND_URL).toString();
+      const { data: link } = await supabaseAdmin.auth.admin.generateLink({ type: 'recovery', email, options: { redirectTo } });
+      const actionLink = sanitizeActionLink(link?.properties?.action_link, redirectTo);
+      if (actionLink) {
+        dispatchEmail({ triggerEvent: EMAIL_TRIGGERS.PASSWORD_RESET, recipientEmail: email, payload: { actionLink } });
+        setupQueued = true;
+      }
+    } catch {
+      console.warn('[createManagedUser] Password setup email could not be queued.');
+    }
+    return res.status(201).json({ success: true, data: { user_id: userId, setup_queued: setupQueued }, message: setupQueued
+      ? 'Account created. The password setup email was queued.'
+      : 'Account created. The user can request a setup link from Forgot password.' });
   } catch (error) { next(error); }
 };
 
@@ -602,7 +656,7 @@ const AuditLogQuerySchema = z.object({
   entity_type: z.string().trim().min(1).max(50).optional(),
   entity_id: z.string().trim().min(1).max(50).optional(),
   page: z.preprocess((val) => Number(val) || 1, z.number().int().min(1)),
-  limit: z.preprocess((val) => Number(val) || 50, z.number().int().min(1).max(100))
+  limit: z.preprocess((val) => Number(val) || 10, z.number().int().min(1).max(100))
 });
 
 /**
@@ -715,11 +769,16 @@ const uploadDocumentTemplate = async (req, res, next) => {
 /**
  * GET /api/admin/reports/joint-inspection-list
  * @desc Generate weekly Joint Inspection List (JIL) PDF for MHO & BFP
- * @access Admin, BPLO_Officer
+ * @access Admin, BPLO_Officer, Applicant (own applications)
  */
 const getJointInspectionListReport = async (req, res, next) => {
   try {
-    const { status, limit = 100 } = req.query;
+    const { status, limit } = z.object({
+      status: z.enum(Object.values(STATUSES)).optional(),
+      limit: z.coerce.number().int().min(1).max(100).default(100),
+    }).parse(req.query);
+    const applicant = req.user.roleName === ROLES.APPLICANT;
+    if (applicant && !req.user.taxpayerId) throw createError('Taxpayer profile not found.', 403);
 
     let query = supabaseAdmin
       .from('applications')
@@ -728,31 +787,31 @@ const getJointInspectionListReport = async (req, res, next) => {
         status,
         submitted_at,
         created_at,
-        businesses (
+        businesses!inner (
+          taxpayer_id,
           business_name,
           trade_name,
           address_line1,
           barangay,
-          contact_no,
           taxpayers (
             first_name,
             middle_name,
-            last_name
+            last_name,
+            contact_no
           )
         ),
-        doc_verifications (
-          requirement_id,
-          status,
-          remarks
-        )
+        regulatory_clearances (agency_code, status)
       `)
       .order('submitted_at', { ascending: false })
-      .limit(Number(limit));
+      .limit(limit);
+
+    if (applicant) query = query.eq('businesses.taxpayer_id', req.user.taxpayerId);
 
     if (status) {
       query = query.eq('status', status);
     } else {
       query = query.in('status', [
+        ...(applicant ? [STATUSES.PENDING, STATUSES.UNDER_REVIEW] : []),
         STATUSES.VERIFIED,
         STATUSES.ASSESSED,
         STATUSES.FOR_PAYMENT,
@@ -773,9 +832,9 @@ const getJointInspectionListReport = async (req, res, next) => {
       const tp = biz.taxpayers || {};
       const ownerName = `${tp.first_name || ''} ${tp.last_name || ''}`.trim() || 'Owner';
 
-      const verifs = app.doc_verifications || [];
-      const sanitaryVerif = verifs.some(v => v.status === 'Verified');
-      const fireVerif = verifs.some(v => v.status === 'Verified');
+      const verifs = app.regulatory_clearances || [];
+      const sanitaryVerif = verifs.some(v => v.agency_code === 'MHO' && v.status === 'Verified');
+      const fireVerif = verifs.some(v => v.agency_code === 'BFB' && v.status === 'Verified');
 
       return {
         application_no: app.application_no,
@@ -783,7 +842,7 @@ const getJointInspectionListReport = async (req, res, next) => {
         address: `${biz.address_line1 ? biz.address_line1 + ', ' : ''}${biz.barangay || ''}`,
         barangay: biz.barangay,
         owner_name: ownerName,
-        contact_no: biz.contact_no || '',
+        contact_no: tp.contact_no || '',
         sanitary_verified: sanitaryVerif,
         fire_verified: fireVerif,
         status: app.status
@@ -866,6 +925,7 @@ module.exports = {
   getHealth,
   getAllApplications,
   getAllUsers,
+  createManagedUser,
   updateUserStatus,
   updateUserRole,
   getAssignableRoles,

@@ -1,3 +1,4 @@
+import PaginatedList from '../../components/shared/PaginatedList';
 // src/screens/bplo/RetirementQueue.jsx
 // BPLO Retirement Queue — Phase 7
 
@@ -123,7 +124,7 @@ const RetirementQueue = () => {
         </div>
       ) : (
         <div className="space-y-4">
-          {retirements.map((item) => (
+          {<PaginatedList items={retirements}>{pageRows => pageRows.map((item) => (
             <div
               key={item.id}
               className="bg-white border border-gray-100 rounded-3xl p-5 hover:shadow-[0_20px_40px_-12px_rgba(0,0,0,0.08)] transition-all duration-300"
@@ -214,7 +215,7 @@ const RetirementQueue = () => {
                 </div>
               </div>
             </div>
-          ))}
+          ))}</PaginatedList>}
         </div>
       )}
 

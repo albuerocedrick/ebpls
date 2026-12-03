@@ -1,3 +1,4 @@
+import PaginatedList from '../../components/shared/PaginatedList';
 // Treasury counter payments for Cash and Manager Check.
 import { useState, useEffect } from 'react';
 import { Link, Navigate, useSearchParams, useNavigate } from 'react-router-dom';
@@ -196,7 +197,7 @@ const CashierPOS = () => {
                 ) : filteredPayableApps.length === 0 ? (
                   <div className="py-12 text-center text-xs text-zinc-400">No applications currently ready for OTC payment.</div>
                 ) : (
-                  filteredPayableApps.map((a) => (
+                  <PaginatedList items={filteredPayableApps}>{pageRows => pageRows.map((a) => (
                     <button
                       key={a.application_no}
                       type="button"
@@ -214,7 +215,7 @@ const CashierPOS = () => {
                         </span>
                       </div>
                     </button>
-                  ))
+                  ))}</PaginatedList>
                 )}
               </div>
             </div>

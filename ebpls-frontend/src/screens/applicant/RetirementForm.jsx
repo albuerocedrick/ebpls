@@ -1,3 +1,4 @@
+import PaginatedList from '../../components/shared/PaginatedList';
 // src/screens/applicant/RetirementForm.jsx
 // Business Retirement Submission Form — Phase 7
 
@@ -166,11 +167,11 @@ const RetirementForm = () => {
               error={errors.business_id}
             >
               <option value="">— Select a business —</option>
-              {businesses.map((biz) => (
+              {<PaginatedList items={businesses}>{pageRows => pageRows.map((biz) => (
                 <option key={biz.business_id} value={biz.business_id}>
                   {biz.business_name} {biz.trade_name ? `(${biz.trade_name})` : ''}
                 </option>
-              ))}
+              ))}</PaginatedList>}
             </Select>
           )}
         </div>

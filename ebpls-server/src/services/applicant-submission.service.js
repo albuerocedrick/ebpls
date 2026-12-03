@@ -1,5 +1,5 @@
 const { supabaseAdmin } = require('../config/supabase');
-const { resolveApplicableRequirements, resolveBranchRequirements, expandApartmentClearance } = require('./requirement.service');
+const { resolveApplicableRequirements, resolveBranchRequirements, expandApartmentClearance, getRelocationRequirements } = require('./requirement.service');
 const { createError } = require('../middlewares/error.middleware');
 const { STATUSES } = require('../utils/constants');
 
@@ -180,19 +180,20 @@ async function submitAddressAmendment(taxpayerId, payload) {
     .maybeSingle();
 
   if (bgyError) throw createError('Unable to verify barangay.', 500);
-  if (!barangay) throw createError('Select an active Liliw barangay.', 400);
-
-  // Validate uploaded files
-  for (const doc of (payload.documents || [])) {
-    if (!doc.file_path.startsWith(`${taxpayerId}/`) || doc.file_path.includes('..') || doc.file_path.includes(',') || !/\.(pdf|jpe?g|png)$/i.test(doc.file_path)) {
-      throw createError('Invalid document path. Upload your own PDF, JPG, or PNG document.', 400);
-    }
+  if (!barangay || !barangay.zone_id) throw createError('Select an active Liliw barangay with an assigned zone.', 400);
+  if (branch.barangay === barangay.name && branch.address_line1?.trim().toLowerCase() === payload.new_address_line1.trim().toLowerCase()) {
+    throw createError('Enter the new location of the business branch.', 400);
   }
+  const propertyRequirements = { 'Contract of Lease': 'Rented', 'Building Permit': 'Owned Commercial', 'Zoning Clearance': 'Owned Residential' };
+  const requirements = (await getRelocationRequirements()).filter(requirement =>
+    !propertyRequirements[requirement.name] || propertyRequirements[requirement.name] === payload.new_tenancy_type);
+  const documents = await validateDocuments(taxpayerId, payload.documents, requirements);
 
   const { data: appNo, error } = await supabaseAdmin.rpc('submit_address_amendment', {
     p_taxpayer_id: taxpayerId,
     p_payload: {
       ...payload,
+      documents,
       new_zone_id: barangay.zone_id,
       new_latitude: barangay.latitude,
       new_longitude: barangay.longitude,
@@ -232,7 +233,9 @@ async function validateDocuments(taxpayerId, submitted, requirements) {
     if (paths.has(document.file_path)) throw createError('Upload a separate file for each document entry.', 400);
     paths.add(document.file_path);
     const { data: file, error } = await supabaseAdmin.storage.from('documents').info(document.file_path);
-    if (error || !file || !file.size || file.size > 5 * 1024 * 1024 || !['application/pdf', 'image/jpeg', 'image/png'].includes(file.contentType)) {
+    const size = Number(file?.size ?? file?.metadata?.size);
+    const contentType = file?.contentType || file?.metadata?.mimetype;
+    if (error || !Number.isFinite(size) || size <= 0 || size > 5 * 1024 * 1024 || !['application/pdf', 'image/jpeg', 'image/png'].includes(contentType)) {
       throw createError('A required upload is missing or invalid. Use PDF, JPG, or PNG up to 5 MB.', 400);
     }
   }

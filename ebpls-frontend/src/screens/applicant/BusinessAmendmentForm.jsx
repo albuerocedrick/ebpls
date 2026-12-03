@@ -50,9 +50,8 @@ export default function BusinessAmendmentForm() {
           const branches = res.data.branches || [];
           if (branches.length > 0) {
             setSelectedBranchId(branches[0].branch_id);
-          }
-          if (res.data.barangays?.length > 0) {
-            setNewBarangay(res.data.barangays[0].name);
+            setNewBarangay(branches[0].barangay ?? '');
+            setNewTenancyType(branches[0].tenancy_type || 'Rented');
           }
         } else if (!cancelled) {
           setError(res.error?.message || 'Failed to load business amendment information.');
@@ -99,6 +98,14 @@ export default function BusinessAmendmentForm() {
   const { business, branches = [], barangays = [], requirements = [], pending_amendments = [] } = businessData;
   const currentBranch = branches.find(b => b.branch_id === selectedBranchId) || branches[0];
   const hasPendingAmendment = pending_amendments.some(a => a.branch_id === selectedBranchId && a.status === 'Pending');
+
+  const changeBranch = (id) => {
+    const branch = branches.find(item => item.branch_id === id);
+    setSelectedBranchId(id);
+    setNewBarangay(branch?.barangay ?? '');
+    setNewTenancyType(branch?.tenancy_type || 'Rented');
+    setDocuments([]);
+  };
 
   // Filter requirements based on tenancy type
   const applicableRequirements = requirements.filter(req => {
@@ -184,7 +191,7 @@ export default function BusinessAmendmentForm() {
       setSubmitError('Please select the new Liliw barangay.');
       return;
     }
-    if (documents.length < applicableRequirements.length) {
+    if (applicableRequirements.some(requirement => !documents.some(document => document.requirement_id === requirement.id))) {
       setSubmitError('Please upload all required premises clearances for the new location.');
       return;
     }
@@ -207,7 +214,7 @@ export default function BusinessAmendmentForm() {
         new_barangay: newBarangay,
         new_tenancy_type: newTenancyType,
         new_stall_unit_numbers: stalls,
-        documents: documents.map(d => ({
+        documents: documents.filter(d => applicableRequirements.some(requirement => requirement.id === d.requirement_id)).map(d => ({
           requirement_id: d.requirement_id,
           file_path: d.file_path,
           file_name: d.file_name,
@@ -309,7 +316,7 @@ export default function BusinessAmendmentForm() {
               </label>
               <select
                 value={selectedBranchId}
-                onChange={(e) => setSelectedBranchId(e.target.value)}
+                onChange={(e) => changeBranch(e.target.value)}
                 disabled={hasPendingAmendment}
                 className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-900 focus:border-zinc-900 focus:outline-hidden"
               >

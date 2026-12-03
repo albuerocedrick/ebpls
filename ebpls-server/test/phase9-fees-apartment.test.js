@@ -4,7 +4,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { PGlite } = require('@electric-sql/pglite');
 const { computeAssessment } = require('../src/utils/assessment-engine');
-const { BranchRequirementsSchema } = require('../src/utils/validators');
+const { BranchRequirementsSchema, RenewalSubmissionPayloadSchema } = require('../src/utils/validators');
 
 const applicant = '11111111-1111-4111-8111-111111111111';
 const migrations = [
@@ -20,7 +20,7 @@ const migrations = [
   '055_psic_rental_gender_penalty.sql', '056_privacy_expiry_and_approved.sql', '057_atomic_otc_and_expiry_delivery.sql',
   '058_super_admin_and_permit_layout.sql',
   '059_apartment_clearances_and_fee_schedules.sql', '060_application_cancellation.sql',
-  '061_allow_refiling_after_cancellation.sql',
+  '061_allow_refiling_after_cancellation.sql', '062_admin_search_and_relocation_retry.sql',
 ];
 let db;
 
@@ -36,7 +36,7 @@ before(async () => {
     CREATE TABLE storage.buckets (id TEXT PRIMARY KEY, name TEXT, public BOOLEAN, file_size_limit INTEGER, allowed_mime_types TEXT[]);
     CREATE TABLE storage.objects (bucket_id TEXT);
     CREATE TABLE users (user_id UUID PRIMARY KEY, role_id INTEGER, email VARCHAR(255), is_active BOOLEAN DEFAULT true);
-    CREATE TABLE taxpayers (taxpayer_id UUID PRIMARY KEY, user_id UUID UNIQUE REFERENCES users(user_id), first_name TEXT, last_name TEXT);
+    CREATE TABLE taxpayers (taxpayer_id UUID PRIMARY KEY, user_id UUID UNIQUE REFERENCES users(user_id), first_name TEXT, last_name TEXT, middle_name TEXT);
     CREATE FUNCTION public.set_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.updated_at=now(); RETURN NEW; END $$;
     CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
     CREATE FUNCTION public.auth_taxpayer_id() RETURNS uuid LANGUAGE sql AS $$ SELECT NULL::uuid $$;
@@ -45,7 +45,7 @@ before(async () => {
   for (const name of migrations) await db.exec(readFileSync(join(__dirname, '../supabase/migrations', name), 'utf8'));
   await db.query(`INSERT INTO users(user_id, role_id, email)
     SELECT $1,role_id,'applicant@example.test' FROM roles WHERE role_name='Applicant'`, [applicant]);
-  await db.query("INSERT INTO taxpayers VALUES ($1,$1,'Apartment','Owner')", [applicant]);
+  await db.query("INSERT INTO taxpayers VALUES ($1,$1,'Apartment','Owner','Sample')", [applicant]);
 });
 
 after(async () => { await db?.close(); });
@@ -118,8 +118,8 @@ test('submission stores door ownership and snapshots only effective and approved
     VALUES ($1,'PHASE9-VALID',now(),now()+interval '1 year',$2)`, [appNo, applicant]);
   const { rows: [annex] } = await db.query(`SELECT br.business_id, br.branch_id FROM business_branches br
     JOIN applications a USING (business_id) WHERE a.application_no=$1 AND br.branch_key='annex'`, [appNo]);
-  const renewalPayload = { business_id: annex.business_id, privacy_agreed: true,
-    branches: [{ ...branches[1], branch_id: annex.branch_id }], documents: [documents[2]] };
+  const renewalPayload = RenewalSubmissionPayloadSchema.parse({ business_id: annex.business_id, privacy_agreed: true,
+    branches: [{ ...branches[1], branch_id: annex.branch_id }], documents: [documents[2]] });
   const { rows: [{ app_no: renewalNo }] } = await db.query('SELECT submit_renewal_application($1,$2::jsonb) AS app_no', [applicant, JSON.stringify(renewalPayload)]);
   const renewal = await assessmentInputs(renewalNo);
   assert.equal(renewal.apartment_clearances.length, 1);
@@ -140,4 +140,38 @@ test('submission stores door ownership and snapshots only effective and approved
   assert.equal(approved.pending_renewal_app_no, null);
   const { rows: [{ app_no: nextRenewal }] } = await db.query('SELECT submit_renewal_application($1,$2::jsonb) AS app_no', [applicant, JSON.stringify(renewalPayload)]);
   assert.notEqual(nextRenewal, renewalNo);
+
+  const search = async (name, status, page = 1) => (await db.query(
+    'SELECT search_admin_applications($1,$2,$3,1) AS result', [name, status, page],
+  )).rows[0].result;
+  const byName = await search('aPaRtMeNt OwNeR', null);
+  assert.equal(byName.total, 3);
+  assert.equal(byName.data.length, 1);
+  assert.equal(byName.data[0].taxpayer_name, 'Apartment Owner');
+  assert.notEqual((await search('Apartment Sample Owner', null, 2)).data[0].application_no, byName.data[0].application_no);
+  assert.equal((await search('Sample Apartments', 'Cancelled')).data[0].application_no, renewalNo);
+  assert.equal((await search('%', null)).total, 0);
+  assert.equal((await db.query(`SELECT has_function_privilege('authenticated',
+    'search_admin_applications(text,text,integer,integer)', 'EXECUTE') AS allowed`)).rows[0].allowed, false);
+
+  const relocation = {
+    business_id: annex.business_id, branch_id: annex.branch_id,
+    new_address_line1: '101 Relocation Street', new_barangay: 'Bayate',
+    new_tenancy_type: 'Owned Commercial', documents: [documents[2]],
+  };
+  const fileRelocation = async () => (await db.query('SELECT submit_address_amendment($1,$2::jsonb) AS app_no',
+    [applicant, JSON.stringify(relocation)])).rows[0].app_no;
+  const approve = app => db.query('SELECT approve_address_amendment($1,$2,NULL)', [app, applicant]);
+  const firstRelocation = await fileRelocation();
+  await assert.rejects(fileRelocation(), /already pending review/);
+  await assert.rejects(approve(firstRelocation), /documents must be verified/);
+  await db.query('SELECT cancel_application($1,$2,$3,$4)', [firstRelocation, applicant, 'Plans changed', 'cancel']);
+  await assert.rejects(approve(firstRelocation), /no longer awaiting review/);
+  const newRelocation = await fileRelocation();
+  assert.notEqual(newRelocation, firstRelocation);
+  await db.query("UPDATE doc_verifications SET status='Verified' WHERE application_no=$1", [newRelocation]);
+  await db.query("UPDATE regulatory_clearances SET status='Verified' WHERE application_no=$1", [newRelocation]);
+  await approve(newRelocation);
+  const { rows: [updatedBranch] } = await db.query('SELECT address_line1, barangay FROM business_branches WHERE branch_id=$1', [annex.branch_id]);
+  assert.deepEqual(updatedBranch, { address_line1: relocation.new_address_line1, barangay: relocation.new_barangay });
 });

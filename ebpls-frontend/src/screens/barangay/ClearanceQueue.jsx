@@ -1,3 +1,4 @@
+import PaginatedList from '../../components/shared/PaginatedList';
 /**
  * ClearanceQueue.jsx — Barangay Module
  * Pending clearance requests with issue/reject actions.
@@ -332,7 +333,7 @@ const ClearanceQueue = () => {
                 : `No ${selectedStatus === 'All' ? '' : selectedStatus.toLowerCase() + ' '}clearances found for ${selectedBarangay}.`}
             </div>
           ) : (
-            filteredClearances.map((item) => {
+            <PaginatedList items={filteredClearances}>{pageRows => pageRows.map((item) => {
                 const biz = item.applications?.businesses;
                 return (
                   <div key={item.id} className="px-4 py-3 hover:bg-surface-tint transition-colors">
@@ -364,7 +365,7 @@ const ClearanceQueue = () => {
                     </div>
                   </div>
                 );
-              })
+              })}</PaginatedList>
             )}
           </div>
         </div>

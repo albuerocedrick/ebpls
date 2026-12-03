@@ -1,3 +1,4 @@
+import PaginatedList from '../../components/shared/PaginatedList';
 // src/screens/applicant/Dashboard.jsx
 
 import { useState, useEffect } from 'react';
@@ -24,6 +25,7 @@ import useAuthStore from '../../store/authStore';
 import { API_BASE_URL, API_ENDPOINTS, ROUTES } from '../../utils/constants';
 import apiClient from '../../utils/apiClient';
 import { formatDate } from '../../utils/formatters';
+import JointInspectionExport from '../../components/shared/JointInspectionExport';
 
 const ApplicantDashboard = () => {
   const firstName = useAuthStore((state) => state.user?.firstName);
@@ -97,10 +99,11 @@ const ApplicantDashboard = () => {
           Manage your business permit applications, view approved businesses, and track renewal lifecycles.
         </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2"><JointInspectionExport endpoint="/api/applications/reports/joint-inspection-list" />
         <a href={`${API_BASE_URL}${API_ENDPOINTS.DOCUMENTS_APPLICATION_FORM}`}
           className="inline-flex items-center gap-2 rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm font-medium text-zinc-900 hover:bg-zinc-100">
           <Download size={16} aria-hidden="true" /> Download Application Form (PDF)
-        </a>
+        </a></div>
       </div>
 
       {/* Quick Actions */}
@@ -216,7 +219,7 @@ const ApplicantDashboard = () => {
           </div>
         ) : approvedBusinesses.length > 0 ? (
           <div className="divide-y divide-zinc-200">
-            {approvedBusinesses.map((biz) => {
+            {<PaginatedList items={approvedBusinesses}>{pageRows => pageRows.map((biz) => {
               const isExpired = biz.is_expired;
               const daysLeft = biz.days_until_expiry;
               const hasExpiryDate = Number.isFinite(Date.parse(biz.permit_expires_at));
@@ -318,7 +321,7 @@ const ApplicantDashboard = () => {
                   </div>
                 </div>
               );
-            })}
+            })}</PaginatedList>}
           </div>
         ) : (
           <div className="p-8 text-center text-xs text-zinc-500">
@@ -348,7 +351,7 @@ const ApplicantDashboard = () => {
           </div>
         ) : applications.length > 0 ? (
           <div className="divide-y divide-zinc-200">
-            {applications.map((app) => (
+            {<PaginatedList items={applications}>{pageRows => pageRows.map((app) => (
               <Link
                 key={app.application_no}
                 to={`${ROUTES?.APPLICANT_STATUS || '/applicant/status'}?id=${app.application_no}`}
@@ -381,7 +384,7 @@ const ApplicantDashboard = () => {
                   />
                 </div>
               </Link>
-            ))}
+            ))}</PaginatedList>}
           </div>
         ) : (
           <div className="flex flex-col items-center justify-center p-10 text-center">
@@ -412,7 +415,7 @@ const ApplicantDashboard = () => {
           </div>
         ) : retirements.length > 0 ? (
           <div className="divide-y divide-zinc-200">
-            {retirements.map((ret) => (
+            {<PaginatedList items={retirements}>{pageRows => pageRows.map((ret) => (
               <div key={ret.id} className="flex items-center justify-between px-5 py-4">
                 <div>
                   <p className="text-sm font-semibold text-zinc-900">{ret.business_name}</p>
@@ -421,7 +424,7 @@ const ApplicantDashboard = () => {
                 </div>
                 <StatusBadge status={ret.status} size="sm" />
               </div>
-            ))}
+            ))}</PaginatedList>}
           </div>
         ) : (
           <div className="p-8 text-center text-xs text-zinc-500">

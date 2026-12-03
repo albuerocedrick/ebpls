@@ -1,3 +1,4 @@
+import PaginatedList from '../../components/shared/PaginatedList';
 import { useState, useEffect } from 'react';
 import apiClient from '../../utils/apiClient';
 import { API_ENDPOINTS } from '../../utils/constants';
@@ -162,7 +163,7 @@ const CompletedQueue = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-100">
-                {filteredApplications.map(({ app, permit, validity }) => (
+                <PaginatedList key={filterTab} items={filteredApplications} columns={5}>{pageRows => pageRows.map(({ app, permit, validity }) => (
                     <tr key={app.application_no} className="hover:bg-zinc-50/70 transition-colors">
                       <td className="px-4 py-3 font-medium text-zinc-900">
                         {app.businesses?.business_name || 'N/A'}
@@ -186,7 +187,7 @@ const CompletedQueue = () => {
                               : 'bg-zinc-100 text-zinc-600'
                           }`}>
                             <Calendar size={11} />
-                            {validity.label}
+                            {app.application_types?.name === 'Amendment' ? 'Address updated' : validity.label}
                           </span>
                           {permit?.permit_no && <p className="font-mono text-[11px] font-medium text-zinc-800">{permit.permit_no}</p>}
                           {permit?.issued_at && <p className="text-zinc-600">Issued {formatDate(permit.issued_at, dateOptions)}</p>}
@@ -209,17 +210,17 @@ const CompletedQueue = () => {
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <Button 
+                        {app.application_types?.name !== 'Amendment' && <Button
                           size="sm" 
                           onClick={() => openNotifyModal(app.application_no, app.businesses?.business_name)}
                           className={app.cert_notified_at ? "bg-zinc-100 text-zinc-700 hover:bg-zinc-200 text-xs" : "text-xs"}
                           variant={app.cert_notified_at ? "ghost" : "primary"}
                         >
                           {app.cert_notified_at ? 'Re-notify' : 'Notify Applicant'}
-                        </Button>
+                        </Button>}
                       </td>
                     </tr>
-                ))}
+                ))}</PaginatedList>
               </tbody>
             </table>
           </div>

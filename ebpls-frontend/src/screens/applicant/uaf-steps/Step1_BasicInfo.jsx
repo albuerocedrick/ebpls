@@ -10,7 +10,6 @@ import Select from '../../../components/ui/Select';
 // Lookup data seeded from DB (seed.sql)
 const APP_TYPES = [
   { id: 1, name: 'New' },
-  { id: 2, name: 'Renewal' },
   { id: 3, name: 'Additional Line of Business' }
 ];
 
@@ -23,7 +22,7 @@ const FALLBACK_ORG_TYPES = [
   { id: 4, name: 'Cooperative' }
 ];
 
-const Step1_BasicInfo = () => {
+const Step1_BasicInfo = ({ editing = false }) => {
   const data = useApplicationStore((state) => state.formData.step1);
   const setFormField = useApplicationStore((state) => state.setFormField);
   const [orgTypes, setOrgTypes] = useState(FALLBACK_ORG_TYPES);
@@ -84,10 +83,11 @@ const Step1_BasicInfo = () => {
               label="Application Type"
               required
               name="type_id"
-              value={data.type_id || ''}
+              value={Number(data.type_id) === 2 && !editing ? '' : data.type_id || ''}
               onChange={handleChange}
             >
               <option value="" disabled>Select application type</option>
+              {editing && Number(data.type_id) === 2 && <option value={2} disabled>Renewal</option>}
               {APP_TYPES.map(type => (
                 <option key={type.id} value={type.id}>{type.name}</option>
               ))}

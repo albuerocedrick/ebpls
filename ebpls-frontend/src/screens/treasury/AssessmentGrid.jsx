@@ -6,6 +6,7 @@ import apiClient from '../../utils/apiClient';
 import { API_BASE_URL, STATUSES } from '../../utils/constants';
 import useAuthStore from '../../store/authStore';
 import { validateDocumentFile } from '../../utils/uploadValidation';
+import PaginatedList from '../../components/shared/PaginatedList';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
 import ApplicationCancellationNotice from '../../components/shared/ApplicationCancellationNotice';
@@ -174,11 +175,11 @@ export default function AssessmentGrid() {
           <table className="w-full min-w-[520px] text-left text-sm">
             <thead className="border-b border-zinc-200 bg-zinc-50 text-xs uppercase text-zinc-500"><tr><th className="p-4">Fee</th><th className="p-4">Computation</th><th className="p-4 text-right">Amount</th></tr></thead>
             <tbody className="divide-y divide-zinc-100">
-              {items.map(item => <tr key={item.id}>
+              <PaginatedList items={items} columns={3}>{pageRows => pageRows.map(item => <tr key={item.id}>
                 <td className="p-4 font-medium text-zinc-900">{item.fee_types?.name}{assessment.bmbe_exempt && item.is_business_tax && <span className="mt-1 block text-xs text-emerald-700">Approved BMBE exemption · base {currency(item.base_amount)}</span>}</td>
                 <td className="max-w-sm p-4 text-xs leading-relaxed text-zinc-500">{item.computation || 'Existing assessment snapshot'}</td>
                 <td className="p-4 text-right font-mono font-medium text-zinc-900">{currency(item.amount)}</td>
-              </tr>)}
+              </tr>)}</PaginatedList>
               <tr className="bg-zinc-50/50">
                 <td className="p-4 font-medium text-zinc-900">Penalty</td>
                 <td className="max-w-sm p-4 text-xs leading-relaxed text-zinc-500">

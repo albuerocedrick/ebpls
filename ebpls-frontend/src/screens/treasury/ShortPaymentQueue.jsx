@@ -1,3 +1,4 @@
+import PaginatedList from '../../components/shared/PaginatedList';
 import { useEffect, useState } from 'react';
 import Button from '../../components/ui/Button';
 import apiClient from '../../utils/apiClient';
@@ -67,7 +68,7 @@ export default function ShortPaymentQueue({ refreshKey }) {
     {notice && <p role="status" className="text-sm text-zinc-700">{notice}</p>}
     {rows === null && !loadError && <p className="text-sm text-zinc-600">Loading short payments…</p>}
     {rows?.length === 0 && <p className="text-sm text-zinc-600">No payments awaiting reconciliation.</p>}
-    {rows?.map(item => <div key={item.application_no} className="space-y-2 border-t border-zinc-200 pt-3 text-sm">
+    {<PaginatedList items={rows}>{pageRows => pageRows.map(item => <div key={item.application_no} className="space-y-2 border-t border-zinc-200 pt-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><strong>{item.business_name || 'Business'}</strong> <span className="text-zinc-600">{item.application_no}</span>
           <p className="text-zinc-600">Received {currency(item.amount_received)} of {currency(item.amount_due)}</p>
@@ -85,6 +86,6 @@ export default function ShortPaymentQueue({ refreshKey }) {
           <Button type="button" variant="secondary" disabled={saving} onClick={() => setSelected(null)}>Back</Button>
         </div>
       </form>}
-    </div>)}
+    </div>)}</PaginatedList>}
   </section>;
 }

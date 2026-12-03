@@ -5,6 +5,7 @@ import Select from '../../components/ui/Select';
 import apiClient from '../../utils/apiClient';
 import { API_ENDPOINTS, STATUSES } from '../../utils/constants';
 import toast from 'react-hot-toast';
+import { PAGE_SIZE } from '../../components/shared/PaginatedList';
 
 const ApplicationExplorer = () => {
   const navigate = useNavigate();
@@ -17,11 +18,19 @@ const ApplicationExplorer = () => {
   const [revision, setRevision] = useState(0);
   const [loaded, setLoaded] = useState(null);
 
-  const params = new URLSearchParams({ page, limit: 50 });
+  const params = new URLSearchParams({ page, limit: PAGE_SIZE });
   if (appliedSearch) params.set('search', appliedSearch);
   if (statusFilter) params.set('status', statusFilter);
   const url = `${API_ENDPOINTS.ADMIN_APPLICATIONS}?${params}`;
   const loading = loaded?.url !== url || loaded.revision !== revision;
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPage(1);
+      setAppliedSearch(searchTerm.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
 
   useEffect(() => {
     let active = true;
@@ -41,7 +50,7 @@ const ApplicationExplorer = () => {
   const handleSearch = (e) => {
     e.preventDefault();
     setPage(1);
-    setAppliedSearch(searchTerm);
+    setAppliedSearch(searchTerm.trim());
     setRevision(value => value + 1);
   };
 
@@ -84,7 +93,9 @@ const ApplicationExplorer = () => {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
               <input
                 type="text"
-                placeholder="Search App No..."
+                aria-label="Search applications"
+                maxLength={150}
+                placeholder="Applicant name, business name, or application no."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-2xl text-sm focus:ring-4 focus:ring-gray-100 focus:border-gray-400 transition-all"
@@ -179,7 +190,7 @@ const ApplicationExplorer = () => {
                 Previous
               </button>
               <button 
-                disabled={applications.length < 50}
+                disabled={page * PAGE_SIZE >= total}
                 onClick={() => setPage(p => p + 1)}
                 className="px-4 py-2 bg-gray-900 text-white rounded-2xl text-sm font-medium hover:bg-gray-800 disabled:opacity-50 transition-all"
               >

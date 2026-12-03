@@ -61,7 +61,9 @@ async function request(endpoint, options = {}) {
   if (!response.ok) {
     // Attempt to parse error details from the JSON body
     const errorData = await response.json().catch(() => ({}));
-    const errorMessage = errorData.message || `Request failed with status ${response.status}`;
+    const errorMessage = Array.isArray(errorData.errors) && errorData.errors.length
+      ? errorData.errors.join(' · ')
+      : errorData.message || `Request failed with status ${response.status}`;
 
     // 401 Unauthorized Handling
     // Triggers auto-logout and redirect.
@@ -84,7 +86,7 @@ async function request(endpoint, options = {}) {
     return null;
   }
 
-  return response.json();
+  return options.responseType === 'blob' ? response.blob() : response.json();
 }
 
 // =========================================

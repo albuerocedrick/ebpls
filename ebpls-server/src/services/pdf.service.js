@@ -810,19 +810,27 @@ const generateJointInspectionListPDF = async (data) => {
       }
 
       const rowY = y;
-      const truncate = (str, max) => (!str ? '—' : str.length > max ? `${str.slice(0, max - 1)}…` : str);
-
       page.drawText(String(index + 1), { x: colDef[0].x + 3, y: rowY, size: 7.5, font, color: COLORS.darkGray });
-      page.drawText(est.application_no || '—', { x: colDef[1].x + 3, y: rowY, size: 7.5, font: boldFont, color: COLORS.black });
-      page.drawText(truncate(est.business_name, 30), { x: colDef[2].x + 3, y: rowY, size: 7.5, font: boldFont, color: COLORS.black });
-      page.drawText(truncate(est.address || est.barangay, 28), { x: colDef[3].x + 3, y: rowY, size: 7.5, font, color: COLORS.darkGray });
-      page.drawText(truncate(`${est.owner_name || ''} ${est.contact_no ? '• ' + est.contact_no : ''}`, 20), { x: colDef[4].x + 3, y: rowY, size: 7, font, color: COLORS.darkGray });
+      const drawCell = (value, column, cellFont, size, color) => {
+        const { x, width } = colDef[column];
+        const lines = permitLines(value, cellFont, size, width - 6);
+        let text = lines[0] || '—';
+        if (lines.length > 1) {
+          while (cellFont.widthOfTextAtSize(text + '…', size) > width - 6) text = text.slice(0, -1);
+          text += '…';
+        }
+        page.drawText(text, { x: x + 3, y: rowY, size, font: cellFont, color });
+      };
+      drawCell(est.application_no, 1, boldFont, 7.5, COLORS.black);
+      drawCell(est.business_name, 2, boldFont, 7.5, COLORS.black);
+      drawCell(est.address || est.barangay, 3, font, 7.5, COLORS.darkGray);
+      drawCell([est.owner_name, est.contact_no].filter(Boolean).join(' • '), 4, font, 7, COLORS.darkGray);
 
       const mhoText = est.sanitary_verified ? '[X] Passed' : '[  ] Pending';
       const bfpText = est.fire_verified ? '[X] Passed' : '[  ] Pending';
       page.drawText(mhoText, { x: colDef[5].x + 3, y: rowY, size: 7.5, font, color: est.sanitary_verified ? COLORS.accent : COLORS.gray });
       page.drawText(bfpText, { x: colDef[6].x + 3, y: rowY, size: 7.5, font, color: est.fire_verified ? COLORS.accent : COLORS.gray });
-      page.drawText(truncate(est.status, 8), { x: colDef[7].x + 3, y: rowY, size: 7, font: boldFont, color: COLORS.darkGray });
+      drawCell(est.status, 7, boldFont, 7, COLORS.darkGray);
 
       y -= 17;
     });

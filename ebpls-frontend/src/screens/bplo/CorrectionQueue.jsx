@@ -1,3 +1,4 @@
+import PaginatedList from '../../components/shared/PaginatedList';
 import { useState, useEffect } from 'react';
 import { PenTool, Loader2, RefreshCw, FileText } from 'lucide-react';
 import apiClient from '../../utils/apiClient';
@@ -98,7 +99,7 @@ const CorrectionQueue = () => {
         </div>
       ) : (
         <div className="space-y-4">
-          {requests.map((item) => (
+          {<PaginatedList items={requests}>{pageRows => pageRows.map((item) => (
             <div
               key={item.id}
               className="bg-white border border-gray-100 rounded-3xl p-5 hover:shadow-[0_20px_40px_-12px_rgba(0,0,0,0.08)] transition-all duration-300"
@@ -156,7 +157,7 @@ const CorrectionQueue = () => {
                 </div>
               </div>
             </div>
-          ))}
+          ))}</PaginatedList>}
         </div>
       )}
 

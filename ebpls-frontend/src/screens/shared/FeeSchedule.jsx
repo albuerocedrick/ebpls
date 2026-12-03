@@ -1,3 +1,4 @@
+import PaginatedList from '../../components/shared/PaginatedList';
 import { useState, useEffect } from 'react';
 import { ChevronDown, Loader2, AlertCircle, FileText } from 'lucide-react';
 import apiClient from '../../utils/apiClient';
@@ -222,7 +223,7 @@ const FeeSchedule = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-zinc-100">
-                        {category.items.map((item) => (
+                        <PaginatedList items={category.items} columns={3}>{pageRows => pageRows.map((item) => (
                           <tr key={item.id} className="transition-colors duration-200 hover:bg-zinc-50 motion-reduce:transition-none">
                             <td className="px-5 py-3.5 text-sm font-medium text-zinc-900">
                               {item.business_type}
@@ -240,7 +241,7 @@ const FeeSchedule = () => {
                               {formatAmount(item.amount, item.is_exempt)}
                             </td>
                           </tr>
-                        ))}
+                        ))}</PaginatedList>
                       </tbody>
                     </table>
                   </div>

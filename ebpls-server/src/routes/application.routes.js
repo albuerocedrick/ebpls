@@ -15,6 +15,7 @@ const { ROLES }        = require('../utils/constants');
 
 // Controllers
 const applicationController = require('../controllers/application.controller');
+const { getJointInspectionListReport } = require('../controllers/admin.controller');
 const { cancelApplication } = require('../controllers/cancellation.controller');
 
 // -----------------------------------------------------------------
@@ -83,6 +84,8 @@ router.get(
   authenticate,
   applicationController.getApplicationsList
 );
+
+router.get('/reports/joint-inspection-list', authenticate, authorize(ROLES.APPLICANT), getJointInspectionListReport);
 
 router.get(
   '/:app_no/assessment',

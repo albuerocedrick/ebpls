@@ -346,6 +346,16 @@ const getApplicationDetails = async (req, res, next) => {
       return next(createError('Application not found', 404, ERROR_CODES.NOT_FOUND));
     }
 
+    let relocation = null;
+    if (application.application_types?.name === 'Amendment') {
+      const { data, error } = await supabaseAdmin.from('business_amendments')
+        .select('old_data, new_data, status')
+        .eq('application_no', applicationNo)
+        .maybeSingle();
+      if (error) throw error;
+      relocation = data;
+    }
+
     // 1b. Fetch application activities (Lines of Business)
     const { data: activities, error: activitiesError } = await supabaseAdmin
       .from('application_activities')
@@ -484,6 +494,7 @@ const getApplicationDetails = async (req, res, next) => {
     return res.status(200).json(
       successResponse('Application details fetched successfully.', {
         ...application,
+        relocation,
         zone: zoneData,
         activities: (activities || []).map((a) => ({
           activity_id: a.activity_id,
@@ -593,6 +604,13 @@ const verifyApplication = async (req, res, next) => {
       ));
     }
 
+    const { data: application, error: applicationError } = await supabaseAdmin.from('applications')
+      .select('application_types(name)')
+      .eq('application_no', applicationNo)
+      .single();
+    if (applicationError) throw applicationError;
+    if (application?.application_types?.name === 'Amendment') return approveAmendment(req, res, next);
+
     // Guard: All application_data_reviews rows must be 'Verified'
     const { data: reviewRows, error: reviewFetchError } = await supabaseAdmin
       .from('application_data_reviews')
@@ -674,7 +692,7 @@ const returnApplication = async (req, res, next) => {
 
     const { data: existing, error: existingError } = await supabaseAdmin
       .from('applications')
-      .select('application_no, status, return_remarks')
+      .select('application_no, status, return_remarks, application_types(name)')
       .eq('application_no', applicationNo)
       .single();
 
@@ -693,6 +711,8 @@ const returnApplication = async (req, res, next) => {
         ERROR_CODES.INVALID_TRANSITION
       ));
     }
+
+    if (existing.application_types?.name === 'Amendment') return rejectAmendment(req, res, next);
 
     const { data: updated, error: updateError } = await supabaseAdmin
       .from('applications')
@@ -852,7 +872,7 @@ const getDocumentUrl = async (req, res, next) => {
  */
 const getCompletedApplications = async (req, res, next) => {
   try {
-    const common = `application_no,status,submitted_at,cert_notified_at,cert_notes,
+    const common = `application_no,status,submitted_at,cert_notified_at,cert_notes,application_types(name),
       businesses(business_name,bin,taxpayers(first_name,last_name))`;
     const completed = columns => supabaseAdmin.from('applications').select(columns)
       .eq('status', STATUSES.COMPLETED).order('cert_notified_at', { ascending: false, nullsFirst: false })
@@ -890,7 +910,7 @@ const notifyApplicantReady = async (req, res, next) => {
     // 1. Fetch application and verify it is Completed
     const { data: app, error: appError } = await supabaseAdmin
       .from('applications')
-      .select('application_no, status')
+      .select('application_no, status, application_types(name)')
       .eq('application_no', app_no)
       .single();
 
@@ -902,6 +922,9 @@ const notifyApplicantReady = async (req, res, next) => {
         `Cannot notify: application status is "${app.status}". Only Completed applications can be notified.`,
         400, ERROR_CODES.VALIDATION_ERROR
       ));
+    }
+    if (app.application_types?.name === 'Amendment') {
+      throw createError('A relocation does not issue a new permit.', 400);
     }
 
     // 2. Resolve applicant contact info
@@ -994,11 +1017,13 @@ const getPendingAmendments = async (req, res, next) => {
           bin,
           business_name,
           trade_name,
-          taxpayers ( first_name, last_name, mobile_number, users ( email ) )
+          taxpayers ( first_name, last_name, contact_no, users ( email ) )
         ),
-        business_branches ( branch_id, branch_name, is_main )
+        business_branches ( branch_id, branch_name, is_main ),
+        applications!inner(status)
       `)
       .eq('status', 'Pending')
+      .in('applications.status', [STATUSES.PENDING, STATUSES.UNDER_REVIEW])
       .order('submitted_at', { ascending: true });
 
     if (error) {
@@ -1037,7 +1062,7 @@ const getAmendmentDetails = async (req, res, next) => {
           bin,
           business_name,
           trade_name,
-          taxpayers ( first_name, last_name, mobile_number, users ( email ) )
+          taxpayers ( first_name, last_name, contact_no, users ( email ) )
         ),
         business_branches ( branch_id, branch_name, is_main )
       `)
@@ -1056,8 +1081,6 @@ const getAmendmentDetails = async (req, res, next) => {
         requirement_id,
         status,
         file_path,
-        file_name,
-        file_size,
         remarks,
         requirement_types ( id, name, description, regulatory_agency_code )
       `)
@@ -1069,7 +1092,7 @@ const getAmendmentDetails = async (req, res, next) => {
         let previewUrl = null;
         if (doc.file_path) {
           try {
-            previewUrl = await generatePresignedDownloadUrl('documents', doc.file_path, 3600);
+            previewUrl = await generatePresignedDownloadUrl(doc.file_path.split(',')[0]);
           } catch (e) {
             console.warn('[bplo.controller] Failed to presign URL for', doc.file_path);
           }

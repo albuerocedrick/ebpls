@@ -86,6 +86,9 @@ const ApplicationWizard = ({ editAppNo }) => {
       return;
     }
     const errors = validateWizardStep(current_step, formData, requirements, activityMetrics, barangays);
+    if (current_step === 1 && !editAppNo && Number(formData.step1.type_id) === 2) {
+      errors.unshift('Start Annual Renewal from Approved Businesses.');
+    }
     if (errors.length > 0) {
       setStepErrors(errors);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -105,6 +108,9 @@ const ApplicationWizard = ({ editAppNo }) => {
     setIsSubmitting(true);
     try {
       const errors = [1, 2, 3, 4].flatMap(step => validateWizardStep(step, formData, requirements, activityMetrics, barangays));
+      if (!editAppNo && Number(formData.step1.type_id) === 2) {
+        errors.unshift('Start Annual Renewal from Approved Businesses.');
+      }
       if (requirementsLoading || requirementsError) errors.push(requirementsError || 'Wait for document requirements to load.');
       if (!formData.step5.attestation_agreed) errors.push('Please agree to the applicant attestation.');
       if (errors.length) { setStepErrors(errors); return; }
@@ -296,7 +302,7 @@ const ApplicationWizard = ({ editAppNo }) => {
         </div>
 
         <div className="flex-1 p-6">
-          {current_step === 1 && <Step1_BasicInfo />}
+          {current_step === 1 && <Step1_BasicInfo editing={Boolean(editAppNo)} />}
           {current_step === 2 && <Step2_Location />}
           {current_step === 3 && <Step3_Activities />}
           {current_step === 4 && <Step4_Documents docFeedback={feedback?.doc_reviews} requirements={requirements} loading={requirementsLoading} error={requirementsError} />}

@@ -104,6 +104,9 @@ const submitUAF = async (req, res, next) => {
 
     // Strict validation of the decomposed payload
     const validatedData = validators.UAFSubmissionPayloadSchema.parse(req.body);
+    if (validatedData.type_id === 2 && !validatedData.application_no) {
+      throw createError('Start annual renewal from Approved Businesses on the applicant dashboard.', 400);
+    }
 
     // Validate requirements, then commit the complete submission atomically.
     const applicationNo = await applicationService.submitApplication(taxpayerId, validatedData);
@@ -206,8 +209,10 @@ const getStatus = async (req, res, next) => {
         cancelled_at,
         cancellation_reason,
         application_short_payments (amount_received, requested_at, requested_reason, resolved_at, resolution_note),
+        application_types (name),
         permits (id),
         businesses!inner (
+          business_id,
           taxpayer_id,
           business_name,
           bin
@@ -245,6 +250,7 @@ const getStatus = async (req, res, next) => {
       success: true,
       data: {
         application_no: app_no,
+        type: data.application_types?.name,
         status: data.status,
         last_updated: data.updated_at,
         return_remarks: data.return_remarks,
@@ -257,6 +263,7 @@ const getStatus = async (req, res, next) => {
           resolution_note: data.cancelled_at ? (resolvedShortPayment?.resolution_note ?? null) : null,
         },
         businesses: {
+          business_id: data.businesses.business_id,
           business_name: data.businesses.business_name,
           bin: data.businesses.bin
         },
@@ -903,14 +910,17 @@ const getBusinessRenewalData = async (req, res, next) => {
     if (!biz) throw createError('Business not found or access denied.', 404);
     if (biz.is_retired) throw createError('Cannot renew a retired business.', 400);
 
-    const { data: permits } = await supabaseAdmin
+    const { data: permits, error: permitError } = await supabaseAdmin
       .from('permits')
       .select('permit_no, issued_at, expires_at, application_no, applications!inner(business_id)')
       .eq('applications.business_id', businessId)
       .order('expires_at', { ascending: false })
+      .order('issued_at', { ascending: false })
       .limit(1);
 
+    if (permitError) throw createError('Failed to load the business permit for renewal.', 500);
     const latestPermit = permits?.[0] || null;
+    if (!latestPermit) throw createError('An issued business permit is required to renew.', 400);
 
     const { data: branches, error: branchError } = await supabaseAdmin
       .from('business_branches')
@@ -932,6 +942,7 @@ const getBusinessRenewalData = async (req, res, next) => {
         .select('branch_id, unit_identifier')
         .eq('application_no', latestAppNo)
         .order('position')]);
+      if (activityResult.error || clearanceResult.error) throw createError('Unable to load the previous permit details. Please try again.', 500);
       activities = activityResult.data || [];
       apartmentClearances = clearanceResult.data || [];
     }
@@ -1019,31 +1030,22 @@ const getBusinessAmendmentData = async (req, res, next) => {
 
     if (branchesError) throw createError('Failed to load business branches.', 500);
 
-    const { data: pendingAmendments } = await supabaseAdmin
+    const { data: pendingAmendments, error: amendmentsError } = await supabaseAdmin
       .from('business_amendments')
-      .select('amendment_id, application_no, branch_id, status, submitted_at')
+      .select('amendment_id, application_no, branch_id, status, submitted_at, applications!inner(status)')
       .eq('business_id', businessId)
-      .eq('status', 'Pending');
+      .eq('status', 'Pending')
+      .not('applications.status', 'in', '("Cancelled","Returned")');
+    if (amendmentsError) throw createError('Failed to load pending relocations.', 500);
 
-    const { data: barangays } = await supabaseAdmin
+    const { data: barangays, error: barangaysError } = await supabaseAdmin
       .from('barangays')
       .select('id, name, zone_id, latitude, longitude, location_zones(name, fee_multiplier)')
       .eq('is_active', true)
       .order('name');
+    if (barangaysError) throw createError('Failed to load barangays for relocation.', 500);
 
-    const { data: requirements } = await supabaseAdmin
-      .from('requirement_types')
-      .select('id, name, description, condition_type, max_files, regulatory_agency_code')
-      .in('name', [
-        'Barangay Business Clearance',
-        'Contract of Lease',
-        'Building Permit',
-        'Zoning Clearance',
-        'Fire Safety Inspection Certificate',
-        'Sanitary Permit',
-        'Realty Tax (OR-Amilyar)',
-      ])
-      .eq('is_active', true);
+    const requirements = await requirementService.getRelocationRequirements();
 
     return res.status(200).json({
       success: true,

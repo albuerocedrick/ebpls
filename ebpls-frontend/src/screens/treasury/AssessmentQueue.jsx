@@ -1,3 +1,4 @@
+import PaginatedList from '../../components/shared/PaginatedList';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, ArrowRight, Loader2, RefreshCw, X, ClipboardList } from 'lucide-react';
@@ -114,7 +115,7 @@ const AssessmentQueue = () => {
         {/* Table Body */}
         {filteredApps.length > 0 ? (
           <div className="divide-y divide-gray-100">
-            {filteredApps.map(app => (
+            {<PaginatedList items={filteredApps}>{pageRows => pageRows.map(app => (
               <div key={app.application_no} className="grid grid-cols-4 px-6 py-4 items-center hover:bg-gray-50/50 transition-colors group">
                 <span className="font-mono text-sm font-semibold text-gray-900">{app.application_no}</span>
                 <span className="text-sm text-gray-600 truncate font-medium">{app.businesses?.business_name}</span>
@@ -131,7 +132,7 @@ const AssessmentQueue = () => {
                   </Button>
                 </div>
               </div>
-            ))}
+            ))}</PaginatedList>}
           </div>
         ) : (
           <div className="p-16 text-center flex flex-col items-center gap-3">

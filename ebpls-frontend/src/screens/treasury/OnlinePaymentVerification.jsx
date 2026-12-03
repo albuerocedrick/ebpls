@@ -1,3 +1,4 @@
+import PaginatedList from '../../components/shared/PaginatedList';
 import { useEffect, useRef, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { ExternalLink, RefreshCw } from 'lucide-react';
@@ -125,10 +126,10 @@ export default function OnlinePaymentVerification() {
         </div>
         {queue === null && !error && <p className="p-4 text-sm text-zinc-600">Loading payment proofs…</p>}
         {queue && !visible.length && <p className="p-4 text-sm text-zinc-600">{term ? 'No matching payment proofs.' : 'No payments waiting for verification.'}</p>}
-        {visible.map(item => <button key={proofKey(item)} type="button" aria-pressed={selectedKey === proofKey(item)} disabled={saving} onClick={() => select(item)} className="block w-full border-b border-zinc-100 p-4 text-left text-sm hover:bg-zinc-50 aria-pressed:bg-zinc-100">
+        {<PaginatedList items={visible}>{pageRows => pageRows.map(item => <button key={proofKey(item)} type="button" aria-pressed={selectedKey === proofKey(item)} disabled={saving} onClick={() => select(item)} className="block w-full border-b border-zinc-100 p-4 text-left text-sm hover:bg-zinc-50 aria-pressed:bg-zinc-100">
           <strong className="block">{item.business_name}</strong><span className="block text-xs text-zinc-600">{item.application_no} · {item.tendered_type}</span>
           <span className="block text-xs text-zinc-600">{item.payment_reference_no} · {currency(item.assessed_total)}</span>
-        </button>)}
+        </button>)}</PaginatedList>}
       </section>
       {!selected ? <p className="rounded-lg border border-zinc-200 bg-white p-5 text-sm text-zinc-600">{selectedKey ? 'This proof is no longer pending or has been replaced. Select a proof to continue.' : 'Select a payment proof to compare it with the bill.'}</p> :
         <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] lg:items-start">
