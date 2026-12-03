@@ -13,7 +13,7 @@ const supabaseAdmin = {
     const query = { table, steps: [] };
     queries.push(query);
     const builder = {};
-    for (const method of ['select', 'insert', 'update', 'delete', 'eq', 'order', 'single', 'maybeSingle']) {
+    for (const method of ['select', 'insert', 'update', 'delete', 'eq', 'in', 'not', 'order', 'single', 'maybeSingle']) {
       builder[method] = (...args) => { query.steps.push([method, ...args]); return builder; };
     }
     builder.then = (resolve, reject) => {
@@ -34,7 +34,7 @@ stub('../src/services/audit.service', {
   AUDIT_ACTIONS: { MASTER_DATA_UPDATED: 'MASTER_DATA_UPDATED' },
   logAction: async entry => { audit.push(entry); },
 });
-for (const service of ['application', 'requirement', 'storage', 'email']) stub(`../src/services/${service}.service`, {});
+for (const service of ['application', 'storage', 'email']) stub(`../src/services/${service}.service`, {});
 stub('../src/middlewares/auth.middleware', {
   authenticate(req, res, next) {
     if (!req.headers['x-test-role']) return res.status(401).json({ success: false });
@@ -72,6 +72,29 @@ async function request(url, { method = 'GET', body, role = 'Admin' } = {}) {
   return { status: res.status, body: await res.json() };
 }
 const zone = { id: 1, name: 'Zone 1 (Prime Commercial)', foot_traffic_level: 'High', min_capital_floor: 50000, fee_multiplier: 1.25, is_active: true };
+
+test('an applicant can open the relocation form for their own business', async () => {
+  const business = { business_id: 'sample-business', business_name: 'Sample Shop', is_retired: false };
+  const branches = [{ branch_id: 'sample-branch', branch_name: 'Main branch', is_active: true }];
+  const barangays = [{ id: 1, name: 'Bayate', zone_id: zone.id }];
+  const requirements = [{ id: 1, name: 'Contract of Lease', max_files: 1 }];
+  pending.push(
+    { table: 'businesses', data: business },
+    { table: 'business_branches', data: branches },
+    { table: 'business_amendments', data: [] },
+    { table: 'barangays', data: barangays },
+    { table: 'requirement_types', data: requirements },
+  );
+
+  const response = await request('/api/applications/business/sample-business/amendment-data', { role: 'Applicant' });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.data, { business, branches, pending_amendments: [], barangays, requirements });
+  assert.deepEqual(queries[0].steps.filter(step => step[0] === 'eq'), [
+    ['eq', 'business_id', business.business_id],
+    ['eq', 'taxpayer_id', 'applicant-id'],
+  ]);
+});
 
 test('master-data routes require authentication and Admin access', async () => {
   assert.equal((await request('/api/admin/master-data/location_zones', { role: null })).status, 401);

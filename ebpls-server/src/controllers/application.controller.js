@@ -1009,6 +1009,7 @@ const getBusinessAmendmentData = async (req, res, next) => {
     const { businessId } = req.params;
     const taxpayerId = req.user.taxpayerId;
     if (!taxpayerId) throw createError('Taxpayer profile not found.', 403, ERROR_CODES.FORBIDDEN);
+    const { supabaseAdmin } = require('../config/supabase');
 
     const { data: biz, error: bizError } = await supabaseAdmin
       .from('businesses')
