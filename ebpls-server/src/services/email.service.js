@@ -195,6 +195,21 @@ const templates = {
       </div>`,
   }),
 
+  [EMAIL_TRIGGERS.APPLICATION_APPROVED]: ({ name, applicationNo, businessName, remarks }) => ({
+    subject: `eBPLS — Application Approved (${applicationNo})`,
+    html: `
+      <div style="font-family: sans-serif; max-width: 600px; margin: auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 8px;">
+        <h2 style="color: #16a34a;">Application Approved</h2>
+        <p>Hello <strong>${escapePaymentEmail(name)}</strong>,</p>
+        <p>Your application for <strong>${escapePaymentEmail(businessName)}</strong> (${escapePaymentEmail(applicationNo)}) has been approved by the BPLO office.</p>
+        ${remarks ? `<div style="background: #f0fdf4; border-left: 4px solid #16a34a; padding: 12px 16px; border-radius: 4px; margin: 16px 0;"><p style="margin: 0;">${escapePaymentEmail(remarks)}</p></div>` : ''}
+        <p>You can log in to your eBPLS account to review your updated business record.</p>
+        ${getTimestampHtml()}
+        <hr style="border-color: #e5e7eb; margin-top: 32px;" />
+        <p style="font-size: 12px; color: #6b7280;">Municipality of Liliw | eBPLS</p>
+      </div>`,
+  }),
+
   [EMAIL_TRIGGERS.TOP_GENERATED]: ({ name, applicationNo, businessName, totalAmount }) => ({
     subject: `eBPLS — Tax Order of Payment Ready (${applicationNo})`,
     html: `
@@ -395,10 +410,6 @@ const _queueEmail = async ({ applicationNo, triggerEvent, recipientEmail, subjec
  * @param {string} [errorMsg] - Error message string if failed.
  */
 const _updateEmailStatus = async (id, success, errorMsg = null) => {
-  const update = success
-    ? { status: 'Sent',   sent_at: new Date().toISOString() }
-    : { status: 'Failed', error_message: errorMsg, retry_count: supabaseAdmin.rpc };
-
   // Simple update — if this fails, we log it but do not throw.
   const { error } = await supabaseAdmin
     .from('email_notifications')

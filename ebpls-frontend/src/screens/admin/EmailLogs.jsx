@@ -3,7 +3,7 @@ import { Mail, RefreshCw, AlertCircle, CheckCircle, Clock } from 'lucide-react';
 import Button from '../../components/ui/Button';
 import Select from '../../components/ui/Select';
 import apiClient from '../../utils/apiClient';
-import { API_ENDPOINTS } from '../../utils/constants';
+import { API_ENDPOINTS, EMAIL_TRIGGERS } from '../../utils/constants';
 import toast from 'react-hot-toast';
 
 const STATUS_CONFIG = {
@@ -96,16 +96,9 @@ const EmailLogs = () => {
               className="min-w-[200px]"
             >
               <option value="">All Events</option>
-              <option value="ACCOUNT_CREATED">ACCOUNT_CREATED</option>
-              <option value="PASSWORD_RESET">PASSWORD_RESET</option>
-              <option value="APPLICATION_SUBMITTED">APPLICATION_SUBMITTED</option>
-              <option value="BARANGAY_CLEARANCE_REJECTED">BARANGAY_CLEARANCE_REJECTED</option>
-              <option value="APPLICATION_RETURNED">APPLICATION_RETURNED</option>
-              <option value="APPLICATION_VERIFIED">APPLICATION_VERIFIED</option>
-              <option value="TOP_GENERATED">TOP_GENERATED</option>
-              <option value="PAYMENT_RECORDED">PAYMENT_RECORDED</option>
-              <option value="PERMIT_READY">PERMIT_READY</option>
-              <option value="RETIREMENT_COMPLETE">RETIREMENT_COMPLETE</option>
+              {Object.values(EMAIL_TRIGGERS).map((trigger) => (
+                <option key={trigger} value={trigger}>{trigger}</option>
+              ))}
             </Select>
           </div>
 
