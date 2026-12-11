@@ -109,9 +109,15 @@ function computeAssessment(source) {
         const branch = branches.get(activity.branch_id);
         return { ...item, branch, multiplier: branch ? number(branch.zone.fee_multiplier, 'branch zone multiplier', 0.0001) : multiplier };
       });
-      base = money(scheduled.reduce((sum, item) => sum + item.amount, 0));
-      amount = money(scheduled.reduce((sum, item) => sum + item.amount * item.multiplier, 0));
-      computation = scheduled.map(item => `${item.branch ? `${item.branch.name}: ` : ''}${item.explanation}, PHP ${item.amount.toFixed(2)} × ${item.multiplier}`).join('; ');
+      if (source.mayors_fee_override !== null && source.mayors_fee_override !== undefined) {
+        base = number(source.mayors_fee_override, "Mayor's Permit Fee", 0);
+        amount = money(scheduled.reduce((sum, item) => sum + base * item.multiplier, 0));
+        computation = `Scheduled Mayor's Permit Fee: PHP ${base.toFixed(2)} per line of business × applicable zone multiplier`;
+      } else {
+        base = money(scheduled.reduce((sum, item) => sum + item.amount, 0));
+        amount = money(scheduled.reduce((sum, item) => sum + item.amount * item.multiplier, 0));
+        computation = scheduled.map(item => `${item.branch ? `${item.branch.name}: ` : ''}${item.explanation}, PHP ${item.amount.toFixed(2)} × ${item.multiplier}`).join('; ');
+      }
     } else if (fee.computation_basis === 'Fixed') {
       base = number(fee.fixed_amount, `${fee.name} fixed amount`);
       amount = money(base * (isTax ? 1 : multiplier));

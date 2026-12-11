@@ -175,6 +175,7 @@ export const ROLE_DASHBOARDS = Object.freeze({
 export const API_BASE_URL = import.meta.env?.VITE_API_BASE_URL || 'http://localhost:5000';
 
 export const API_ENDPOINTS = Object.freeze({
+  PUBLIC_FEE_NOTICE: '/api/applications/public-fee-notice',
   // Auth
   AUTH_LOGIN: '/api/auth/login',
   AUTH_REGISTER: '/api/auth/register',

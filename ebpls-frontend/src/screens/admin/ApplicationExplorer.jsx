@@ -47,6 +47,11 @@ const ApplicationExplorer = () => {
     return () => { active = false; };
   }, [url, revision]);
 
+  useEffect(() => {
+    const interval = setInterval(() => setRevision(value => value + 1), 30000);
+    return () => clearInterval(interval);
+  }, []);
+
   const handleSearch = (e) => {
     e.preventDefault();
     setPage(1);
@@ -72,7 +77,7 @@ const ApplicationExplorer = () => {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Application Explorer</h1>
           <p className="text-sm text-gray-500 mt-1">
-            Master queue of all business applications across the system.
+            Master queue of all business applications across the system. Updates automatically every 30 seconds.
           </p>
         </div>
         <button

@@ -8,6 +8,9 @@
  */
 import { AlertCircle, ArrowRight } from "lucide-react";
 
+import { useEffect, useState } from "react";
+import apiClient from "../../utils/apiClient";
+import { API_ENDPOINTS } from "../../utils/constants";
 import { useScrollTo } from "../../lib/lenisContext";
 
 const ADVISORY = {
@@ -18,6 +21,15 @@ const ADVISORY = {
 
 export default function AdvisoryBar() {
   const scrollTo = useScrollTo();
+  const [feeNotice, setFeeNotice] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    apiClient.get(API_ENDPOINTS.PUBLIC_FEE_NOTICE).then(response => {
+      if (active && response?.success) setFeeNotice(response.data);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   // Route the anchor through Lenis so it glides and clears the sticky header.
   const handleAnchor = (event) => {
@@ -34,7 +46,11 @@ export default function AdvisoryBar() {
         />
         {/* Wraps on narrow viewports rather than truncating: a deadline notice
             cut off at "Filing bef..." conveys nothing. */}
-        <p className="min-w-0 flex-1 text-xs leading-relaxed">{ADVISORY.text}</p>
+        <p className="min-w-0 flex-1 text-xs leading-relaxed">
+          {feeNotice
+            ? `${feeNotice.notice} Mayor’s Permit Fee: ₱${Number(feeNotice.amount).toLocaleString('en-PH', { minimumFractionDigits: 2 })}, effective ${new Date(`${feeNotice.effective_from}T00:00:00`).toLocaleDateString('en-PH', { year: 'numeric', month: 'long', day: 'numeric' })}.`
+            : ADVISORY.text}
+        </p>
         <a
           href={ADVISORY.linkHref}
           onClick={handleAnchor}

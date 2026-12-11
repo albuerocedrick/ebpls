@@ -19,6 +19,7 @@ const applicationController = require('../controllers/application.controller');
 const { getJointInspectionListReport } = require('../controllers/admin.controller');
 const { cancelApplication } = require('../controllers/cancellation.controller');
 const { lookupPublicStatus, resolveApplicantTrackingCode } = require('../controllers/application-tracking.controller');
+const { getPublicFeeNotice } = require('../controllers/scheduled-fee.controller');
 
 const trackingWindowMs = 60_000;
 const lookupAttempts = new Map();
@@ -41,6 +42,7 @@ function limitPublicTracking(req, res, next) {
 }
 
 router.post('/track', limitPublicTracking, lookupPublicStatus);
+router.get('/public-fee-notice', getPublicFeeNotice);
 router.post('/track/resolve', authenticate, authorize(ROLES.APPLICANT), resolveApplicantTrackingCode);
 
 // -----------------------------------------------------------------

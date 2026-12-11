@@ -389,7 +389,12 @@ const MasterData = () => {
                 : 'Enter the approved PHP amount for one door. Select Collect with permit only when Treasury collects this fee. The latest active rate for each barangay on the filing date applies.'}
             </p>
           )}
-          {loadError && (
+      {activeTable.id === 'system_settings' && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          To schedule a Mayor’s Permit Fee change, edit <strong>MAYORS_FEE_AMOUNT</strong>, <strong>MAYORS_FEE_EFFECTIVE_DATE</strong> (YYYY-MM-DD), and <strong>MAYORS_FEE_NOTICE</strong>. The notice appears on the public landing page, and new assessments use the scheduled amount from its effective date.
+        </div>
+      )}
+      {loadError && (
             <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
               {loadError} <button onClick={fetchData} className="font-semibold underline">Retry</button>
             </div>

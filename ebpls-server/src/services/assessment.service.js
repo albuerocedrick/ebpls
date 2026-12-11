@@ -15,6 +15,13 @@ function assessmentError(error) {
 async function calculateFees(applicationNo) {
   const { data, error } = await supabaseAdmin.rpc('get_assessment_inputs', { p_application_no: applicationNo });
   if (error) throw assessmentError(error);
+  const { data: feeSettings, error: settingsError } = await supabaseAdmin.from('system_settings')
+    .select('key,value').in('key', ['MAYORS_FEE_AMOUNT', 'MAYORS_FEE_EFFECTIVE_DATE']);
+  if (settingsError) throw assessmentError(settingsError);
+  const settings = Object.fromEntries((feeSettings || []).map(setting => [setting.key, setting.value]));
+  if (settings.MAYORS_FEE_EFFECTIVE_DATE && settings.MAYORS_FEE_EFFECTIVE_DATE <= new Date().toISOString().slice(0, 10)) {
+    data.mayors_fee_override = Number(settings.MAYORS_FEE_AMOUNT);
+  }
   return computeAssessment(data);
 }
 
