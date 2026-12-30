@@ -7,11 +7,12 @@
 //          Completion flips businesses.is_retired = TRUE.
 // =================================================================
 
+const { z } = require('zod');
 const { supabaseAdmin } = require('../config/supabase');
 const { logAction, AUDIT_ACTIONS } = require('../services/audit.service');
 const { dispatchEmail, EMAIL_TRIGGERS } = require('../services/email.service');
 const { createError } = require('../middlewares/error.middleware');
-const { ERROR_CODES, ROLES } = require('../utils/constants');
+const { ERROR_CODES, ROLES, STATUSES } = require('../utils/constants');
 
 // -----------------------------------------------------------------
 // RETIREMENT STATUS CONSTANTS (mirrors retirement_status enum in DB)
@@ -23,6 +24,30 @@ const RETIREMENT_STATUS = Object.freeze({
   COMPLETED: 'Completed',
 });
 
+const manilaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Manila' });
+const moneyAmount = z.number().min(0).max(9_999_999_999_999.99).multipleOf(0.01);
+const submissionSchema = z.object({
+  business_id: z.uuid(),
+  reason: z.string().trim().min(1, 'Reason for retirement is required.'),
+  cessation_date: z.iso.date().refine(date => date <= manilaDate.format(new Date()), 'Cessation date cannot be in the future.'),
+  final_gross_sales: moneyAmount.default(0),
+});
+const assessmentSchema = z.object({
+  line_items: z.array(z.object({ fee_type_id: z.number().int().positive(), amount: moneyAmount.positive() })).min(1),
+});
+const paymentSchema = z.object({
+  or_number: z.string().trim().min(1, 'OR number is required.'),
+  amount_tendered: moneyAmount.positive(),
+  tendered_type: z.enum(['Cash', 'Manager Check']),
+  check_number: z.string().trim().optional(),
+  bank_name: z.string().trim().optional(),
+});
+
+function ensureRetirementUpdated(error, data) {
+  if (error) throw error;
+  if (!data) throw createError('This retirement request has changed. Refresh the queue and try again.', 409, ERROR_CODES.CONFLICT);
+}
+
 // -----------------------------------------------------------------
 // HANDLERS
 // -----------------------------------------------------------------
@@ -33,49 +58,23 @@ const RETIREMENT_STATUS = Object.freeze({
  */
 const submitRetirement = async (req, res, next) => {
   try {
-    const { business_id, reason, cessation_date, final_gross_sales } = req.body;
-    const userId = req.user.userId;
-
-    // 1. Validation
-    if (!business_id || !reason || !cessation_date) {
-      throw createError(
-        'business_id, reason, and cessation_date are required.',
-        400,
-        ERROR_CODES.VALIDATION_ERROR
-      );
-    }
-
-    if (final_gross_sales !== undefined && final_gross_sales < 0) {
-      throw createError(
-        'final_gross_sales cannot be negative.',
-        400,
-        ERROR_CODES.VALIDATION_ERROR
-      );
-    }
+    const { business_id, reason, cessation_date, final_gross_sales } = submissionSchema.parse(req.body);
+    const { userId, taxpayerId } = req.user;
+    if (!taxpayerId) throw createError('Taxpayer profile not found.', 403, ERROR_CODES.FORBIDDEN);
 
     // 2. Ownership check — business must belong to the applicant's taxpayer record
     const { data: business, error: bizErr } = await supabaseAdmin
       .from('businesses')
       .select('business_id, taxpayer_id, is_retired')
       .eq('business_id', business_id)
-      .single();
+      .maybeSingle();
 
-    if (bizErr || !business) {
+    if (bizErr) throw bizErr;
+    if (!business) {
       throw createError('Business not found.', 404, ERROR_CODES.NOT_FOUND);
     }
 
-    // Verify ownership via taxpayer_id linked to the user
-    const { data: taxpayer, error: tpErr } = await supabaseAdmin
-      .from('taxpayers')
-      .select('taxpayer_id')
-      .eq('user_id', userId)
-      .single();
-
-    if (tpErr || !taxpayer) {
-      throw createError('Taxpayer profile not found.', 404, ERROR_CODES.NOT_FOUND);
-    }
-
-    if (business.taxpayer_id !== taxpayer.taxpayer_id) {
+    if (business.taxpayer_id !== taxpayerId) {
       throw createError('You do not own this business.', 403, ERROR_CODES.FORBIDDEN);
     }
 
@@ -89,11 +88,12 @@ const submitRetirement = async (req, res, next) => {
       .from('applications')
       .select('application_no')
       .eq('business_id', business_id)
-      .eq('status', 'Completed')
+      .eq('status', STATUSES.COMPLETED)
       .limit(1)
       .maybeSingle();
 
-    if (compAppErr || !completedApp) {
+    if (compAppErr) throw compAppErr;
+    if (!completedApp) {
       throw createError(
         'This business is not eligible for retirement as it has never been successfully registered/completed.',
         400,
@@ -109,7 +109,8 @@ const submitRetirement = async (req, res, next) => {
       .neq('status', RETIREMENT_STATUS.COMPLETED)
       .limit(1);
 
-    if (!existErr && existing && existing.length > 0) {
+    if (existErr) throw existErr;
+    if (existing?.length) {
       throw createError(
         'An active retirement application already exists for this business.',
         409,
@@ -125,13 +126,16 @@ const submitRetirement = async (req, res, next) => {
         submitted_by: userId,
         reason,
         cessation_date,
-        final_gross_sales: final_gross_sales || 0,
+        final_gross_sales,
         status: RETIREMENT_STATUS.PENDING,
       })
       .select()
       .single();
 
     if (insertErr) {
+      if (insertErr.code === '23505') {
+        throw createError('This business is retired or already has an active retirement request.', 409, ERROR_CODES.CONFLICT);
+      }
       console.error('[retirement.controller] Insert failed:', insertErr.message);
       throw createError('Failed to submit retirement application.', 500, ERROR_CODES.INTERNAL_ERROR);
     }
@@ -203,6 +207,10 @@ const getRetirementQueue = async (req, res, next) => {
       query = query.neq('status', RETIREMENT_STATUS.COMPLETED);
     }
 
+    if (req.user.roleName === ROLES.TREASURY_OFFICER || req.query.queue === 'treasury') {
+      query = query.or('status.neq.Pending,acknowledged_at.not.is.null');
+    }
+
     const { data, error } = await query;
 
     if (error) throw error;
@@ -271,10 +279,12 @@ const acknowledgeRetirement = async (req, res, next) => {
         acknowledged_at: new Date().toISOString(),
       })
       .eq('id', id)
+      .eq('status', RETIREMENT_STATUS.PENDING)
+      .is('acknowledged_at', null)
       .select()
-      .single();
+      .maybeSingle();
 
-    if (updateErr) throw updateErr;
+    ensureRetirementUpdated(updateErr, updated);
 
     // 4. Audit
     await logAction({
@@ -300,13 +310,12 @@ const acknowledgeRetirement = async (req, res, next) => {
 /**
  * PUT /api/retirement/:id/assess
  * Treasury Officer creates the final tax assessment for the retirement.
- * NOTE: We store assessment data as JSON metadata on the retirement record
- * because the assessments table requires a non-null application_no FK.
+ * Retirement uses its own amount due because assessments require a permit application number.
  */
 const assessRetirement = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { line_items } = req.body; // Array of { fee_type_id, amount }
+    const { line_items } = assessmentSchema.parse(req.body);
     const userId = req.user.userId;
 
     // 1. Fetch retirement
@@ -320,7 +329,7 @@ const assessRetirement = async (req, res, next) => {
       throw createError('Retirement application not found.', 404, ERROR_CODES.NOT_FOUND);
     }
 
-    // 2. Guard: must be Pending (acknowledged or not)
+    // 2. Guard: Treasury processes requests BPLO has forwarded.
     if (retirement.status !== RETIREMENT_STATUS.PENDING) {
       throw createError(
         `Cannot assess. Current status is "${retirement.status}".`,
@@ -329,34 +338,27 @@ const assessRetirement = async (req, res, next) => {
       );
     }
 
-    // 3. Validate line_items
-    if (!line_items || !Array.isArray(line_items) || line_items.length === 0) {
-      throw createError(
-        'At least one fee line item is required for assessment.',
-        400,
-        ERROR_CODES.VALIDATION_ERROR
-      );
+    if (!retirement.acknowledged_at) {
+      throw createError('BPLO must acknowledge this request before Treasury assesses it.', 409, ERROR_CODES.CONFLICT);
     }
 
-    const totalAmount = line_items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    const totalCents = line_items.reduce((sum, item) => sum + Math.round(item.amount * 100), 0);
+    const totalAmount = moneyAmount.parse(totalCents / 100);
 
-    if (totalAmount <= 0) {
-      throw createError('Total assessment amount must be greater than zero.', 400, ERROR_CODES.VALIDATION_ERROR);
-    }
-
-    // 4. Update retirement: store total in final_gross_sales (repurposed as assessed_amount)
-    //    and transition to Assessed. We store line_items as metadata via audit log.
+    // Store line items in the audit log and keep the applicant's gross sales declaration.
     const { data: updated, error: updateErr } = await supabaseAdmin
       .from('retirement_applications')
       .update({
         status: RETIREMENT_STATUS.ASSESSED,
-        final_gross_sales: totalAmount, // Repurpose: after assessment, this holds the amount due
+        assessed_amount: totalAmount,
       })
       .eq('id', id)
+      .eq('status', RETIREMENT_STATUS.PENDING)
+      .not('acknowledged_at', 'is', null)
       .select()
-      .single();
+      .maybeSingle();
 
-    if (updateErr) throw updateErr;
+    ensureRetirementUpdated(updateErr, updated);
 
     // 5. Audit (includes line_items for record-keeping)
     await logAction({
@@ -395,20 +397,11 @@ const assessRetirement = async (req, res, next) => {
 const recordRetirementPayment = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { or_number, amount_tendered, tendered_type, check_number, bank_name } = req.body;
+    const { or_number, amount_tendered, tendered_type, check_number, bank_name } = paymentSchema.parse(req.body);
     const userId = req.user.userId;
-
-    // 1. Validate tendered type
-    if (!['Cash', 'Manager Check'].includes(tendered_type)) {
-      throw createError('OTC only accepts Cash or Manager Check.', 400, ERROR_CODES.VALIDATION_ERROR);
-    }
 
     if (tendered_type === 'Manager Check' && (!check_number || !bank_name)) {
       throw createError('Check number and Bank name are required for Manager Check.', 400, ERROR_CODES.VALIDATION_ERROR);
-    }
-
-    if (!or_number) {
-      throw createError('OR number is required.', 400, ERROR_CODES.VALIDATION_ERROR);
     }
 
     // 2. Fetch retirement
@@ -431,24 +424,25 @@ const recordRetirementPayment = async (req, res, next) => {
       );
     }
 
-    // The assessed amount is stored in final_gross_sales after assessment
-    const totalAmount = Number(retirement.final_gross_sales || 0);
+    // Assessments saved before migration 066 stored the amount due in final_gross_sales.
+    const totalAmount = Number(retirement.assessed_amount ?? retirement.final_gross_sales);
 
     if (Number(amount_tendered) < totalAmount) {
       throw createError('Tendered amount is less than the total amount due.', 400, ERROR_CODES.VALIDATION_ERROR);
     }
 
-    const changeAmount = Number(amount_tendered) - totalAmount;
+    const changeAmount = (Math.round(amount_tendered * 100) - Math.round(totalAmount * 100)) / 100;
 
     // 4. Transition retirement to Paid
     const { data: updated, error: updateErr } = await supabaseAdmin
       .from('retirement_applications')
       .update({ status: RETIREMENT_STATUS.PAID })
       .eq('id', id)
+      .eq('status', RETIREMENT_STATUS.ASSESSED)
       .select()
-      .single();
+      .maybeSingle();
 
-    if (updateErr) throw updateErr;
+    ensureRetirementUpdated(updateErr, updated);
 
     // 5. Audit — store full payment details in the audit log
     await logAction({
@@ -518,34 +512,13 @@ const completeRetirement = async (req, res, next) => {
       );
     }
 
-    // 3. Transition to Completed
-    const { data: updated, error: updateErr } = await supabaseAdmin
-      .from('retirement_applications')
-      .update({
-        status: RETIREMENT_STATUS.COMPLETED,
-        completed_by: userId,
-        completed_at: new Date().toISOString(),
-      })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (updateErr) throw updateErr;
-
-    // 4. CRITICAL: Set businesses.is_retired = true
-    const { error: bizErr } = await supabaseAdmin
-      .from('businesses')
-      .update({ is_retired: true })
-      .eq('business_id', retirement.business_id);
-
-    if (bizErr) {
-      // Rollback retirement status if business update fails
-      await supabaseAdmin
-        .from('retirement_applications')
-        .update({ status: RETIREMENT_STATUS.PAID, completed_by: null, completed_at: null })
-        .eq('id', id);
-      throw createError('Failed to mark business as retired.', 500, ERROR_CODES.INTERNAL_ERROR);
-    }
+    // The database marks the business retired within the same update.
+    const { data: updated, error: updateErr } = await supabaseAdmin.rpc('complete_business_retirement', {
+      p_id: id,
+      p_officer_id: userId,
+    });
+    if (updateErr?.code === '40001') throw createError(updateErr.message, 409, ERROR_CODES.CONFLICT);
+    ensureRetirementUpdated(updateErr, updated);
 
     // 5. Audit
     await logAction({
@@ -601,45 +574,22 @@ const completeRetirement = async (req, res, next) => {
  */
 const getMyBusinesses = async (req, res, next) => {
   try {
-    const userId = req.user.userId;
+    const { taxpayerId } = req.user;
+    if (!taxpayerId) throw createError('Taxpayer profile not found.', 403, ERROR_CODES.FORBIDDEN);
 
-    // Get taxpayer_id for this user
-    const { data: taxpayer, error: tpErr } = await supabaseAdmin
-      .from('taxpayers')
-      .select('taxpayer_id')
-      .eq('user_id', userId)
-      .single();
-
-    if (tpErr || !taxpayer) {
-      return res.status(200).json({ success: true, data: [] });
-    }
-
-    // 1. Fetch all unique business_ids belonging to this taxpayer that have a 'Completed' application
-    const { data: completedApps, error: appErr } = await supabaseAdmin
-      .from('applications')
-      .select('business_id')
-      .eq('status', 'Completed');
-
-    if (appErr) throw appErr;
-
-    const completedBizIds = [...new Set(completedApps?.map((app) => app.business_id).filter(Boolean))];
-
-    if (completedBizIds.length === 0) {
-      return res.status(200).json({ success: true, data: [] });
-    }
-
-    // 2. Fetch active businesses matching those IDs
-    const { data: businesses, error: bizErr } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from('businesses')
-      .select('business_id, business_name, trade_name, address_line1, barangay')
-      .eq('taxpayer_id', taxpayer.taxpayer_id)
+      .select('business_id, business_name, trade_name, address_line1, barangay, applications!inner(), retirement_applications()')
+      .eq('taxpayer_id', taxpayerId)
       .eq('is_retired', false)
-      .in('business_id', completedBizIds)
-      .order('business_name', { ascending: true });
+      .eq('applications.status', STATUSES.COMPLETED)
+      .neq('retirement_applications.status', RETIREMENT_STATUS.COMPLETED)
+      .is('retirement_applications', null)
+      .order('business_name', { ascending: true })
+      .order('business_id', { ascending: true });
 
-    if (bizErr) throw bizErr;
-
-    return res.status(200).json({ success: true, data: businesses || [] });
+    if (error) throw error;
+    return res.json({ success: true, data: data || [] });
   } catch (err) {
     next(err);
   }
@@ -653,14 +603,15 @@ const getRetirementDetail = async (req, res, next) => {
   try {
     const { id } = req.params;
 
-    const { data, error } = await supabaseAdmin
+    const query = supabaseAdmin
       .from('retirement_applications')
       .select(`
         *,
         businesses ( business_name, trade_name, address_line1, barangay )
       `)
-      .eq('id', id)
-      .single();
+      .eq('id', id);
+    if (req.user.roleName === ROLES.APPLICANT) query.eq('submitted_by', req.user.userId);
+    const { data, error } = await query.single();
 
     if (error || !data) {
       throw createError('Retirement application not found.', 404, ERROR_CODES.NOT_FOUND);

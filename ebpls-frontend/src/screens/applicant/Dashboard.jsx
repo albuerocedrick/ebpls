@@ -24,7 +24,7 @@ import useApplicationStore from '../../store/applicationStore';
 import useAuthStore from '../../store/authStore';
 import { API_BASE_URL, API_ENDPOINTS, ROUTES } from '../../utils/constants';
 import apiClient from '../../utils/apiClient';
-import { formatDate } from '../../utils/formatters';
+import { formatDate, formatPHP } from '../../utils/formatters';
 import JointInspectionExport from '../../components/shared/JointInspectionExport';
 
 const ApplicantDashboard = () => {
@@ -37,6 +37,7 @@ const ApplicantDashboard = () => {
   const [error, setError] = useState(null);
   const [retirements, setRetirements] = useState([]);
   const [isLoadingRetirements, setIsLoadingRetirements] = useState(true);
+  const [retirementsError, setRetirementsError] = useState('');
 
   // Phase 4: My Approved Businesses State
   const [approvedBusinesses, setApprovedBusinesses] = useState([]);
@@ -76,9 +77,11 @@ const ApplicantDashboard = () => {
     const fetchRetirements = async () => {
       try {
         setIsLoadingRetirements(true);
-        const response = await apiClient.get('/api/retirement/my');
+        const response = await apiClient.get(API_ENDPOINTS.RETIREMENT_MY);
         if (response && response.success) setRetirements(response.data || []);
-      } catch { /* silent */ }
+      } catch (error) {
+        setRetirementsError(error.message || 'Unable to load retirement requests.');
+      }
       finally { setIsLoadingRetirements(false); }
     };
     fetchRetirements();
@@ -413,16 +416,21 @@ const ApplicantDashboard = () => {
             <Loader2 size={24} className="mb-3 animate-spin text-zinc-300" />
             <p className="text-sm text-zinc-500">Loading retirements…</p>
           </div>
+        ) : retirementsError ? (
+          <p role="alert" className="p-8 text-center text-sm text-red-700">{retirementsError}</p>
         ) : retirements.length > 0 ? (
           <div className="divide-y divide-zinc-200">
             {<PaginatedList items={retirements}>{pageRows => pageRows.map((ret) => (
               <div key={ret.id} className="flex items-center justify-between px-5 py-4">
                 <div>
-                  <p className="text-sm font-semibold text-zinc-900">{ret.business_name}</p>
-                  <p className="font-mono text-[11px] text-zinc-500">Application: {ret.application_no}</p>
+                  <p className="text-sm font-semibold text-zinc-900">{ret.businesses?.business_name || 'Business retirement'}</p>
+                  <p className="text-xs text-zinc-500">Filed {formatDate(ret.created_at, { dateStyle: 'medium', timeZone: 'Asia/Manila' })}</p>
                   <p className="text-xs text-zinc-500 mt-0.5">Reason: {ret.reason}</p>
+                  {ret.status === 'Assessed' && (
+                    <p className="text-xs text-zinc-500 mt-0.5">Amount due at Treasury {formatPHP(ret.assessed_amount ?? ret.final_gross_sales)}</p>
+                  )}
                 </div>
-                <StatusBadge status={ret.status} size="sm" />
+                <StatusBadge status={ret.status === 'Pending' && ret.acknowledged_at ? 'For Assessment' : ret.status} size="sm" />
               </div>
             ))}</PaginatedList>}
           </div>

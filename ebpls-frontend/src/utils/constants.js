@@ -216,6 +216,7 @@ export const API_ENDPOINTS = Object.freeze({
   // Retirement
   RETIREMENT_SUBMIT: '/api/retirement/submit',
   RETIREMENT_MY: '/api/retirement/my',
+  RETIREMENT_BUSINESSES: '/api/retirement/my-businesses',
   RETIREMENT_QUEUE: '/api/retirement/queue',
   RETIREMENT_ACKNOWLEDGE: (id) => `/api/retirement/${id}/acknowledge`,
   RETIREMENT_ASSESS: (id) => `/api/retirement/${id}/assess`,

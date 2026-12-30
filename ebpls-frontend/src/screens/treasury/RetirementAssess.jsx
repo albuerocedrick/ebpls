@@ -5,6 +5,8 @@ import PaginatedList from '../../components/shared/PaginatedList';
 import { useState, useEffect } from 'react';
 import { Building2, DollarSign, Loader2, CheckCircle, RefreshCw, Plus, Trash2 } from 'lucide-react';
 import apiClient from '../../utils/apiClient';
+import { API_ENDPOINTS } from '../../utils/constants';
+import { formatPHP } from '../../utils/formatters';
 import toast from 'react-hot-toast';
 
 import Select from '../../components/ui/Select';
@@ -39,7 +41,7 @@ const RetirementAssess = () => {
 
   useEffect(() => {
     let active = true;
-    apiClient.get('/api/retirement/queue').then(response => {
+    apiClient.get(`${API_ENDPOINTS.RETIREMENT_QUEUE}?queue=treasury`).then(response => {
       if (active) setRetirements(response.data || []);
     }).catch(() => {
       if (active) toast.error('Failed to load retirement queue.');
@@ -189,14 +191,19 @@ const RetirementAssess = () => {
                   <div className="flex flex-wrap gap-4 text-xs text-gray-400">
                     <span>Applicant: {item.submitter?.first_name} {item.submitter?.last_name}</span>
                     <span>Cessation: {formatDate(item.cessation_date)}</span>
-                    <span>Gross Sales: ₱{Number(item.final_gross_sales || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</span>
+                    {(item.status === 'Pending' || item.assessed_amount != null) && (
+                      <span>Gross Sales: {formatPHP(item.final_gross_sales)}</span>
+                    )}
+                    {item.status !== 'Pending' && (
+                      <span>Assessed Amount: {formatPHP(item.assessed_amount ?? item.final_gross_sales)}</span>
+                    )}
                   </div>
                   <p className="text-sm text-gray-600">Reason: {item.reason}</p>
                 </div>
 
                 {/* Actions */}
                 <div className="flex flex-col gap-2">
-                  {item.status === 'Pending' && (
+                  {item.status === 'Pending' && item.acknowledged_at && (
                     <button
                       onClick={() => openAssessModal(item.id)}
                       className="px-4 py-2 rounded-2xl bg-gray-900 hover:bg-gray-800 text-white text-sm font-medium transition-colors flex items-center gap-1.5"
@@ -207,7 +214,7 @@ const RetirementAssess = () => {
                   )}
                   {item.status === 'Assessed' && (
                     <button
-                      onClick={() => openPaymentModal(item.id, item.final_gross_sales)}
+                      onClick={() => openPaymentModal(item.id, item.assessed_amount ?? item.final_gross_sales)}
                       className="px-4 py-2 rounded-2xl bg-green-600 hover:bg-green-700 text-gray-900 text-sm font-medium transition-colors flex items-center gap-1.5"
                     >
                       <CheckCircle size={14} />

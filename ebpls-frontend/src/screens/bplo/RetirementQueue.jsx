@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react';
 import { Building2, CheckCircle, Clock, Loader2, AlertTriangle, User, Calendar, RefreshCw, XCircle } from 'lucide-react';
 import Select from '../../components/ui/Select';
 import apiClient from '../../utils/apiClient';
+import { formatPHP } from '../../utils/formatters';
 import toast from 'react-hot-toast';
 
 const STATUS_COLORS = {
@@ -158,7 +159,9 @@ const RetirementQueue = () => {
                       Cessation: {formatDate(item.cessation_date)}
                     </span>
                     <span>
-                      Amount Due: ₱{Number(item.final_gross_sales || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                      {item.status === 'Pending'
+                        ? `Gross Sales: ${formatPHP(item.final_gross_sales)}`
+                        : `Assessed Amount: ${formatPHP(item.assessed_amount ?? item.final_gross_sales)}`}
                     </span>
                   </div>
 

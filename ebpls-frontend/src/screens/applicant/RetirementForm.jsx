@@ -1,4 +1,3 @@
-import PaginatedList from '../../components/shared/PaginatedList';
 // src/screens/applicant/RetirementForm.jsx
 // Business Retirement Submission Form — Phase 7
 
@@ -7,7 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { Building2, Calendar, DollarSign, FileText, ArrowLeft, Loader2, AlertCircle } from 'lucide-react';
 import Select from '../../components/ui/Select';
 import apiClient from '../../utils/apiClient';
-import { ROUTES } from '../../utils/constants';
+import { API_ENDPOINTS, ROUTES } from '../../utils/constants';
 import toast from 'react-hot-toast';
 
 const RetirementForm = () => {
@@ -16,6 +15,8 @@ const RetirementForm = () => {
   // State
   const [businesses, setBusinesses] = useState([]);
   const [isLoadingBiz, setIsLoadingBiz] = useState(true);
+  const [businessError, setBusinessError] = useState('');
+  const [businessRequest, setBusinessRequest] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formData, setFormData] = useState({
     business_id: '',
@@ -25,28 +26,20 @@ const RetirementForm = () => {
   });
   const [errors, setErrors] = useState({});
 
-  // Fetch applicant's active (non-retired) businesses
+  // Keep the eligibility list in sync with the retirement submission rules.
   useEffect(() => {
-    const fetchBusinesses = async () => {
-      try {
-        setIsLoadingBiz(true);
-        const response = await apiClient.get('/api/retirement/my-businesses');
-        setBusinesses(response.data || []);
-      } catch {
-        // Fallback: try fetching from applications endpoint
-        try {
-          const fallback = await apiClient.get('/api/applications/my-businesses');
-          setBusinesses(fallback.data || []);
-        } catch {
-          console.warn('Could not fetch businesses');
-          setBusinesses([]);
-        }
-      } finally {
-        setIsLoadingBiz(false);
-      }
-    };
-    fetchBusinesses();
-  }, []);
+    const controller = new AbortController();
+    apiClient.get(API_ENDPOINTS.RETIREMENT_BUSINESSES, { signal: controller.signal }).then(({ data }) => {
+      if (!controller.signal.aborted) setBusinesses(data || []);
+    }).catch(error => {
+      if (!controller.signal.aborted) setBusinessError(error.message || 'Unable to load businesses.');
+    }).finally(() => {
+      if (!controller.signal.aborted) setIsLoadingBiz(false);
+    });
+    return () => controller.abort();
+  }, [businessRequest]);
+
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Manila' }).format(new Date());
 
   const validate = () => {
     const newErrors = {};
@@ -55,12 +48,13 @@ const RetirementForm = () => {
     if (!formData.cessation_date) newErrors.cessation_date = 'Cessation date is required.';
     
     // Cessation date cannot be in the future
-    if (formData.cessation_date && new Date(formData.cessation_date) > new Date()) {
+    if (formData.cessation_date > today) {
       newErrors.cessation_date = 'Cessation date cannot be in the future.';
     }
 
-    if (formData.final_gross_sales && Number(formData.final_gross_sales) < 0) {
-      newErrors.final_gross_sales = 'Gross sales cannot be negative.';
+    const grossSales = Number(formData.final_gross_sales);
+    if (!Number.isFinite(grossSales) || grossSales < 0) {
+      newErrors.final_gross_sales = 'Enter a valid gross sales amount of zero or more.';
     }
 
     setErrors(newErrors);
@@ -86,10 +80,10 @@ const RetirementForm = () => {
         business_id: formData.business_id,
         reason: formData.reason.trim(),
         cessation_date: formData.cessation_date,
-        final_gross_sales: Number(formData.final_gross_sales) || 0,
+        final_gross_sales: Number(formData.final_gross_sales),
       };
 
-      await apiClient.post('/api/retirement/submit', payload);
+      await apiClient.post(API_ENDPOINTS.RETIREMENT_SUBMIT, payload);
       toast.success('Retirement application submitted successfully.');
       navigate(ROUTES.APPLICANT_DASHBOARD);
     } catch (err) {
@@ -98,9 +92,6 @@ const RetirementForm = () => {
       setIsSubmitting(false);
     }
   };
-
-  // Get today's date in YYYY-MM-DD format for max attribute
-  const today = new Date().toISOString().split('T')[0];
 
   return (
     <div className="mx-auto max-w-2xl">
@@ -154,9 +145,18 @@ const RetirementForm = () => {
             <div className="flex items-center gap-2 text-sm text-zinc-500">
               <Loader2 size={14} className="animate-spin" /> Loading businesses…
             </div>
+          ) : businessError ? (
+            <div role="alert" className="space-y-1 text-sm text-red-700">
+              <p>{businessError}</p>
+              <button type="button" className="font-medium underline" onClick={() => {
+                setBusinessError('');
+                setIsLoadingBiz(true);
+                setBusinessRequest(request => request + 1);
+              }}>Try again</button>
+            </div>
           ) : businesses.length === 0 ? (
             <p className="text-sm leading-relaxed text-zinc-500">
-              No active businesses found. You can only retire businesses you own that are not already retired.
+              No businesses are eligible for retirement. A business needs a completed permit application and no retirement request in progress.
             </p>
           ) : (
             <Select
@@ -167,11 +167,11 @@ const RetirementForm = () => {
               error={errors.business_id}
             >
               <option value="">— Select a business —</option>
-              {<PaginatedList items={businesses}>{pageRows => pageRows.map((biz) => (
+              {businesses.map((biz) => (
                 <option key={biz.business_id} value={biz.business_id}>
                   {biz.business_name} {biz.trade_name ? `(${biz.trade_name})` : ''}
                 </option>
-              ))}</PaginatedList>}
+              ))}
             </Select>
           )}
         </div>
@@ -245,7 +245,7 @@ const RetirementForm = () => {
         <div className="pt-4">
           <button
             type="submit"
-            disabled={isSubmitting || businesses.length === 0}
+            disabled={isSubmitting || businesses.length === 0 || Boolean(businessError)}
             className="flex w-full items-center justify-center gap-2 rounded-md bg-zinc-900 px-4 py-3 text-sm font-semibold text-white transition-colors duration-200 hover:bg-zinc-800 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
           >
             {isSubmitting ? (
